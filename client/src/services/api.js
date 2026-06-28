@@ -3,6 +3,8 @@
 
 import axios from "axios";
 
+console.log("API URL:", import.meta.env.VITE_API_URL);
+
 const api = axios.create({
   // Reads from client/.env (VITE_API_URL). Falls back to port 5000
   // in case the .env file is missing. Update this if your server
