@@ -1,0 +1,25 @@
+// models/Question.js
+// Each question asked during an interview gets its own document.
+
+const mongoose = require("mongoose");
+
+const questionSchema = new mongoose.Schema(
+  {
+    interview: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Interview",
+      required: true,
+    },
+    text: {
+      type: String,
+      required: true,
+    },
+    order: {
+      type: Number, // 1st question, 2nd question, etc.
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model("Question", questionSchema);
