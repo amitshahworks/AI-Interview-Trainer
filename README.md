@@ -55,7 +55,6 @@ OPENAI_API_KEY=your_openai_api_key_here   # optional - app works without it usin
 ```
 cd server
 npm install
-cp .env.example .env   # then fill in your own values
 npm run dev
 ```
 
