@@ -23,6 +23,11 @@ function InterviewSummary() {
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-8 text-center mb-6">
         <Award className="mx-auto text-indigo-500 mb-2" size={36} />
         <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100">Interview Complete!</h1>
+        {summary.isSimulated && (
+          <p className="mt-2 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+            Simulated Demo Feedback • Deterministic scoring (no external AI calls)
+          </p>
+        )}
         <p className="text-4xl font-bold text-indigo-600 mt-3">{summary.overallScore}/10</p>
         <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Overall Score</p>
       </div>

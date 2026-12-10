@@ -7,8 +7,7 @@
  */
 
 const User = require("../models/User");
-
-const DEMO_USER_EMAIL = "demouser@gmail.com";
+const { isDemoAccountEmail, isDemoRequest } = require("../utils/demoAccount");
 
 /**
  * Returns the authenticated user's profile.
@@ -18,7 +17,13 @@ const DEMO_USER_EMAIL = "demouser@gmail.com";
  * @returns {Promise<void>}
  */
 const getProfile = async (req, res) => {
-  res.status(200).json(req.user);
+  res.status(200).json({
+    _id: req.user._id,
+    name: req.user.name,
+    email: req.user.email,
+    profilePhoto: req.user.profilePhoto || "",
+    isDemo: isDemoRequest(req),
+  });
 };
 
 /**
@@ -33,6 +38,12 @@ const getProfile = async (req, res) => {
  */
 const updateProfile = async (req, res) => {
   try {
+    if (isDemoRequest(req)) {
+      return res.status(403).json({
+        message: "Profile and password modifications are disabled for the public demo account.",
+      });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (!user) {
@@ -41,16 +52,16 @@ const updateProfile = async (req, res) => {
       });
     }
 
-    if (user.email.toLowerCase() === DEMO_USER_EMAIL) {
+    if (isDemoAccountEmail(user.email)) {
       return res.status(403).json({
-        message: "Profile editing is disabled for the public demo account.",
+        message: "Profile and password modifications are disabled for the public demo account.",
       });
     }
 
-    const { name, profilePhoto } = req.body;
+    const { name, profilePhoto } = req.body || {};
 
     if (typeof name === "string" && name.trim()) {
-      user.name = name.trim();
+      user.name = name.trim().slice(0, 80);
     }
 
     if (typeof profilePhoto === "string" && profilePhoto.trim()) {
@@ -64,6 +75,7 @@ const updateProfile = async (req, res) => {
       name: updatedUser.name,
       email: updatedUser.email,
       profilePhoto: updatedUser.profilePhoto,
+      isDemo: false,
     });
   } catch (error) {
     console.error("Failed to update user profile:", error);

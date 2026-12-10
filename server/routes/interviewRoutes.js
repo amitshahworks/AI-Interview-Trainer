@@ -1,7 +1,6 @@
-// routes/interviewRoutes.js
 const express = require("express");
-const router = express.Router();
 const protect = require("../middleware/authMiddleware");
+const { createRateLimiter } = require("../middleware/rateLimit");
 const {
   startInterview,
   submitAnswer,
@@ -10,11 +9,36 @@ const {
   deleteInterview,
 } = require("../controllers/interviewController");
 
-// every route here requires a logged-in user
-router.post("/start", protect, startInterview);
-router.post("/answer", protect, submitAnswer);
-router.get("/history", protect, getHistory);
-router.get("/:id", protect, getInterviewDetail);
-router.delete("/:id", protect, deleteInterview);
+const createInterviewRoutes = ({ interviewStartLimiter, interviewAnswerLimiter } = {}) => {
+  const router = express.Router();
 
-module.exports = router;
+  const effectiveStartLimiter =
+    interviewStartLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 15,
+      keyGenerator: (req) =>
+        `start:${req.demoSessionId || req.user?._id || req.ip}`,
+      message: "Too many interviews started in a short time. Please try again shortly.",
+    });
+
+  const effectiveAnswerLimiter =
+    interviewAnswerLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      keyGenerator: (req) =>
+        `answer:${req.demoSessionId || req.user?._id || req.ip}`,
+      message: "Too many answers submitted too quickly. Please slow down.",
+    });
+
+  router.post("/start", protect, effectiveStartLimiter, startInterview);
+  router.post("/answer", protect, effectiveAnswerLimiter, submitAnswer);
+  router.get("/history", protect, getHistory);
+  router.get("/:id", protect, getInterviewDetail);
+  router.delete("/:id", protect, deleteInterview);
+
+  return router;
+};
+
+module.exports = createInterviewRoutes;

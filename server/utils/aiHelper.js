@@ -1,18 +1,27 @@
-// utils/aiHelper.js
-// This file talks to the OpenAI API to act as our "AI interviewer".
-// If there's no API key set, or the API call fails for any reason,
-// we fall back to simple logic so the app still works for a demo.
-
 const OpenAI = require("openai");
 const { getFallbackQuestion } = require("./questionBank");
 
-// Only create the client if we actually have a key
-const openai = process.env.OPENAI_API_KEY
-  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-  : null;
+let customOpenAIClient;
 
-// Tries to parse JSON out of the AI's reply, even if it added
-// extra text around it. Returns null if parsing fails.
+const getOpenAIClient = () => {
+  if (customOpenAIClient !== undefined) {
+    return customOpenAIClient;
+  }
+
+  return process.env.OPENAI_API_KEY
+    ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+    : null;
+};
+
+/**
+ * Allows tests to inject or reset a mock OpenAI client deterministically.
+ *
+ * @param {object|null|undefined} client Mock client or undefined to restore env behavior.
+ */
+const setOpenAIClientForTests = (client) => {
+  customOpenAIClient = client;
+};
+
 const safeParseJSON = (text) => {
   try {
     const match = text.match(/\{[\s\S]*\}/);
@@ -22,10 +31,72 @@ const safeParseJSON = (text) => {
   }
 };
 
-// Generates the next interview question based on role + previous questions
-const generateQuestion = async (role, experienceLevel, interviewType, previousQuestions, order) => {
-  // No API key? Just use the question bank.
-  if (!openai) {
+const buildDeterministicFeedback = (answerText) => {
+  const words = String(answerText || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const lengthScore = Math.min(9, Math.max(4, Math.round(words.length / 8)));
+  const hasTechnicalDetail = words.length >= 18;
+  const technicalAccuracy = hasTechnicalDetail
+    ? Math.min(9, lengthScore + 1)
+    : lengthScore;
+
+  return {
+    communication: lengthScore,
+    confidence: Math.min(9, lengthScore),
+    technicalAccuracy,
+    grammar: 8,
+    tips: [
+      "Simulated demo feedback: include concrete metrics or outcomes to strengthen your impact.",
+      "Structure your explanation using Situation, Task, Action, and Result (STAR).",
+    ],
+    score: Math.round(((lengthScore * 2 + technicalAccuracy + 8) / 4) * 10) / 10,
+    isSimulated: true,
+  };
+};
+
+const buildDeterministicSummary = (role, feedbackList) => {
+  const list = Array.isArray(feedbackList) ? feedbackList : [];
+  const avgScore =
+    list.length > 0
+      ? list.reduce((sum, f) => sum + Number(f.score || 0), 0) / list.length
+      : 0;
+
+  return {
+    overallScore: Math.round(avgScore * 10) / 10,
+    strengths: [
+      "Communicated answers clearly and stayed focused on the prompt",
+      `Addressed core expectations for the ${role} track`,
+    ],
+    weaknesses: [
+      "Could expand on edge cases and real-world trade-offs",
+      "Some responses could include measurable results",
+    ],
+    topicsToLearn: [
+      `Core ${role} architecture and debugging patterns`,
+      "Structuring concise answers using the STAR method",
+    ],
+    nextSteps: [
+      "Sign in with a full user account for live OpenAI-powered evaluation",
+      "Review each question breakdown and refine shorter answers with concrete examples",
+    ],
+    isSimulated: true,
+  };
+};
+
+const generateQuestion = async (
+  role,
+  experienceLevel,
+  interviewType,
+  previousQuestions,
+  order,
+  options = {}
+) => {
+  const { forceSimulated = false } = options;
+  const client = forceSimulated ? null : options.openaiClient || getOpenAIClient();
+
+  if (!client) {
     return getFallbackQuestion(role, order);
   }
 
@@ -35,7 +106,7 @@ Ask exactly ONE clear, concise interview question. Do not ask anything you've al
 Previously asked questions: ${previousQuestions.join(" | ") || "none yet"}.
 Respond with ONLY the question text, nothing else.`;
 
-    const completion = await openai.chat.completions.create({
+    const completion = await client.chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "system", content: systemPrompt }],
       temperature: 0.7,
@@ -50,27 +121,12 @@ Respond with ONLY the question text, nothing else.`;
   }
 };
 
-// Evaluates a single answer and returns scores + tips
-const evaluateAnswer = async (questionText, answerText, role) => {
-  // Simple fallback scoring if AI isn't available - not perfect,
-  // but keeps the app functional without an API key.
-  const fallbackFeedback = () => {
-    const lengthScore = Math.min(10, Math.max(3, Math.round(answerText.split(" ").length / 8)));
-    return {
-      communication: lengthScore,
-      confidence: lengthScore,
-      technicalAccuracy: lengthScore,
-      grammar: 7,
-      tips: [
-        "Try to give specific examples from your own experience.",
-        "Structure your answer with a clear beginning, middle, and end.",
-      ],
-      score: lengthScore,
-    };
-  };
+const evaluateAnswer = async (questionText, answerText, role, options = {}) => {
+  const { forceSimulated = false } = options;
+  const client = forceSimulated ? null : options.openaiClient || getOpenAIClient();
 
-  if (!openai) {
-    return fallbackFeedback();
+  if (!client) {
+    return buildDeterministicFeedback(answerText);
   }
 
   try {
@@ -89,7 +145,7 @@ Respond with ONLY valid JSON in this exact format, no extra text:
   "score": <number 1-10, overall score for this answer>
 }`;
 
-    const completion = await openai.chat.completions.create({
+    const completion = await client.chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "system", content: systemPrompt }],
       temperature: 0.5,
@@ -97,29 +153,23 @@ Respond with ONLY valid JSON in this exact format, no extra text:
     });
 
     const parsed = safeParseJSON(completion.choices[0].message.content);
-    return parsed || fallbackFeedback();
+    if (!parsed) {
+      return buildDeterministicFeedback(answerText);
+    }
+
+    return { ...parsed, isSimulated: false };
   } catch (error) {
     console.error("AI evaluation failed, using fallback:", error.message);
-    return fallbackFeedback();
+    return buildDeterministicFeedback(answerText);
   }
 };
 
-// Generates the final interview summary once all questions are answered
-const generateSummary = async (role, feedbackList) => {
-  // Always compute a basic average as a safety net
-  const avgScore =
-    feedbackList.reduce((sum, f) => sum + f.score, 0) / feedbackList.length;
+const generateSummary = async (role, feedbackList, options = {}) => {
+  const { forceSimulated = false } = options;
+  const client = forceSimulated ? null : options.openaiClient || getOpenAIClient();
 
-  const fallbackSummary = () => ({
-    overallScore: Math.round(avgScore * 10) / 10,
-    strengths: ["Communicated answers clearly", "Stayed on topic"],
-    weaknesses: ["Could add more specific examples", "Some answers were brief"],
-    topicsToLearn: [`Core ${role} fundamentals`, "Structuring answers using the STAR method"],
-    nextSteps: ["Practice 2-3 mock interviews per week", "Review feedback tips before your next session"],
-  });
-
-  if (!openai) {
-    return fallbackSummary();
+  if (!client) {
+    return buildDeterministicSummary(role, feedbackList);
   }
 
   try {
@@ -136,7 +186,7 @@ Respond with ONLY valid JSON in this exact format, no extra text:
   "nextSteps": ["...", "..."]
 }`;
 
-    const completion = await openai.chat.completions.create({
+    const completion = await client.chat.completions.create({
       model: "gpt-4o-mini",
       messages: [{ role: "system", content: systemPrompt }],
       temperature: 0.5,
@@ -144,11 +194,20 @@ Respond with ONLY valid JSON in this exact format, no extra text:
     });
 
     const parsed = safeParseJSON(completion.choices[0].message.content);
-    return parsed || fallbackSummary();
+    if (!parsed) {
+      return buildDeterministicSummary(role, feedbackList);
+    }
+
+    return { ...parsed, isSimulated: false };
   } catch (error) {
     console.error("AI summary generation failed, using fallback:", error.message);
-    return fallbackSummary();
+    return buildDeterministicSummary(role, feedbackList);
   }
 };
 
-module.exports = { generateQuestion, evaluateAnswer, generateSummary };
+module.exports = {
+  generateQuestion,
+  evaluateAnswer,
+  generateSummary,
+  setOpenAIClientForTests,
+};

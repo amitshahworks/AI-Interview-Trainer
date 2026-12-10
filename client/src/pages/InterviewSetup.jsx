@@ -39,10 +39,11 @@ function InterviewSetup() {
         state: {
           question: res.data.question,
           totalQuestions: res.data.totalQuestions,
+          isSimulated: Boolean(res.data.isSimulated),
         },
       });
     } catch (error) {
-      toast.error("Could not start the interview. Please try again.");
+      toast.error(error.response?.data?.message || "Could not start the interview. Please try again.");
     } finally {
       setLoading(false);
     }

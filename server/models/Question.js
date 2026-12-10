@@ -18,8 +18,14 @@ const questionSchema = new mongoose.Schema(
       type: Number, // 1st question, 2nd question, etc.
       required: true,
     },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+questionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model("Question", questionSchema);

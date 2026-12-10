@@ -1,66 +1,46 @@
 /**
  * Login page for the AI Interview Trainer.
  *
- * Provides normal authentication and one-click access to a controlled demo
- * account. Public signup is intentionally removed from the deployed project.
+ * Silently prefills configured demo credentials only when `?demo=true` is
+ * present in the query string, without auto-submitting or adding demo UI.
  */
 
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
-const DEMO_EMAIL = "demouser@gmail.com";
-const DEMO_PASSWORD = "Demo@123";
+const DEMO_EMAIL = (import.meta.env.VITE_DEMO_EMAIL || "").trim();
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD || "";
 
 /**
  * Renders the application login page.
  *
- * @returns {JSX.Element} Login form with demo-account access.
+ * @returns {JSX.Element} Login form.
  */
 function Login() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [searchParams] = useSearchParams();
+  const isDemoMode = searchParams.get("demo") === "true";
+
+  const [email, setEmail] = useState(() => (isDemoMode && DEMO_EMAIL ? DEMO_EMAIL : ""));
+  const [password, setPassword] = useState(() =>
+    isDemoMode && DEMO_PASSWORD ? DEMO_PASSWORD : ""
+  );
   const [loading, setLoading] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  /**
-   * Authenticates a user using the provided credentials.
-   *
-   * @param {string} loginEmail User email address.
-   * @param {string} loginPassword User password.
-   * @param {string} successMessage Message displayed after authentication.
-   * @returns {Promise<void>}
-   */
-  const authenticateUser = async (
-    loginEmail,
-    loginPassword,
-    successMessage
-  ) => {
-    try {
-      setLoading(true);
-
-      const response = await api.post("/auth/login", {
-        email: loginEmail.trim(),
-        password: loginPassword,
-      });
-
-      login(response.data);
-      toast.success(successMessage);
-      navigate("/dashboard", { replace: true });
-    } catch (error) {
-      const message =
-        error.response?.data?.message ||
-        "Unable to log in. Please verify the credentials.";
-
-      toast.error(message);
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (isDemoMode) {
+      if (DEMO_EMAIL) setEmail(DEMO_EMAIL);
+      if (DEMO_PASSWORD) setPassword(DEMO_PASSWORD);
+    } else {
+      setEmail("");
+      setPassword("");
     }
-  };
+  }, [isDemoMode]);
 
   /**
    * Handles standard login-form submission.
@@ -71,23 +51,26 @@ function Login() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    await authenticateUser(email, password, "Welcome back!");
-  };
+    try {
+      setLoading(true);
 
-  /**
-   * Authenticates the visitor using the public demo account.
-   *
-   * @returns {Promise<void>}
-   */
-  const handleDemoLogin = async () => {
-    setEmail(DEMO_EMAIL);
-    setPassword(DEMO_PASSWORD);
+      const response = await api.post("/auth/login", {
+        email: email.trim(),
+        password,
+      });
 
-    await authenticateUser(
-      DEMO_EMAIL,
-      DEMO_PASSWORD,
-      "Demo account opened successfully"
-    );
+      login(response.data);
+      toast.success("Welcome back!");
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      const message =
+        error.response?.data?.message ||
+        "Unable to log in. Please verify the credentials.";
+
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -106,60 +89,6 @@ function Login() {
             Log in to continue practicing AI-powered interviews.
           </p>
         </header>
-
-        <div className="mb-6 rounded-xl border border-indigo-100 bg-indigo-50/70 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/30">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
-                Live demo account
-              </h2>
-
-              <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-400">
-                Explore the deployed project instantly without creating an
-                account.
-              </p>
-            </div>
-
-            <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300">
-              Demo
-            </span>
-          </div>
-
-          <div className="mt-3 space-y-2 rounded-lg border border-indigo-100 bg-white/80 p-3 text-xs dark:border-gray-700 dark:bg-gray-900/70">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-gray-500 dark:text-gray-400">Email</span>
-
-              <span className="break-all text-right font-medium text-gray-800 dark:text-gray-200">
-                {DEMO_EMAIL}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-gray-500 dark:text-gray-400">Password</span>
-
-              <span className="font-medium text-gray-800 dark:text-gray-200">
-                {DEMO_PASSWORD}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDemoLogin}
-            disabled={loading}
-            className="mt-3 w-full rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-medium text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-800 dark:bg-gray-900 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
-          >
-            {loading ? "Opening demo..." : "Continue with Demo Account"}
-          </button>
-        </div>
-
-        <div className="mb-5 flex items-center gap-3">
-          <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-
-          <span className="text-xs text-gray-400">or log in manually</span>
-
-          <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-        </div>
 
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
@@ -216,7 +145,7 @@ function Login() {
         </form>
 
         <p className="mt-5 text-center text-xs leading-5 text-gray-400">
-          Public registration is disabled for this portfolio demo.
+          Public registration is disabled for this application.
         </p>
       </section>
     </main>

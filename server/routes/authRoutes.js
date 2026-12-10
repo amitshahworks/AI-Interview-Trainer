@@ -1,22 +1,29 @@
-// routes/authRoutes.js
-// This file maps authentication routes to their handlers.
-
 const express = require("express");
-const router = express.Router();
 const { loginUser } = require("../controllers/authController");
+const { createRateLimiter } = require("../middleware/rateLimit");
 
-/**
- * Public registration is intentionally disabled for the deployed
- * portfolio demo. Visitors should use the shared demo account.
- */
-router.post("/register", (req, res) => {
-  return res.status(403).json({
-    success: false,
-    message:
-      "Public registration is disabled for this portfolio demo. Please use the demo account available on the login page.",
+const createAuthRoutes = ({ loginLimiter } = {}) => {
+  const router = express.Router();
+
+  const effectiveLoginLimiter =
+    loginLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      keyGenerator: (req) => `login:${req.ip}`,
+      message: "Too many login attempts. Please wait a few minutes and try again.",
+    });
+
+  router.post("/register", (req, res) => {
+    return res.status(403).json({
+      success: false,
+      message: "Public registration is disabled for this portfolio demo.",
+    });
   });
-});
 
-router.post("/login", loginUser);
+  router.post("/login", effectiveLoginLimiter, loginUser);
 
-module.exports = router;
+  return router;
+};
+
+module.exports = createAuthRoutes;

@@ -27,8 +27,18 @@ const feedbackSchema = new mongoose.Schema(
       type: Number, // overall score for this one answer, out of 10
       required: true,
     },
+    isSimulated: {
+      type: Boolean,
+      default: false,
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+feedbackSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model("Feedback", feedbackSchema);

@@ -19,8 +19,15 @@ const answerSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+answerSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+answerSchema.index({ interview: 1, question: 1 }, { unique: true });
 
 module.exports = mongoose.model("Answer", answerSchema);

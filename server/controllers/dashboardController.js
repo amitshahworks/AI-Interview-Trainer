@@ -4,12 +4,15 @@
 // scores over time, and recent activity.
 
 const Interview = require("../models/Interview");
+const { buildInterviewScopeFilter } = require("../utils/demoAccount");
 
 // GET /api/dashboard
 const getDashboardStats = async (req, res) => {
   try {
+    const scopeFilter = buildInterviewScopeFilter(req);
+
     const completedInterviews = await Interview.find({
-      user: req.user._id,
+      ...scopeFilter,
       status: "completed",
     }).sort({ createdAt: 1 }); // oldest first, so the graph reads left-to-right
 
@@ -32,7 +35,7 @@ const getDashboardStats = async (req, res) => {
     }));
 
     // recent activity - last 5 interviews, completed or not
-    const recentActivity = await Interview.find({ user: req.user._id })
+    const recentActivity = await Interview.find(scopeFilter)
       .sort({ createdAt: -1 })
       .limit(5);
 

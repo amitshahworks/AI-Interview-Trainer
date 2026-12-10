@@ -37,7 +37,7 @@ function History() {
       setInterviews((prev) => prev.filter((i) => i._id !== id));
       toast.success("Interview deleted");
     } catch (error) {
-      toast.error("Could not delete interview");
+      toast.error(error.response?.data?.message || "Could not delete interview");
     }
   };
 

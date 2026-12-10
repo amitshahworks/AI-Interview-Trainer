@@ -2,9 +2,11 @@
 // This file contains the actual logic for registering and logging in users.
 // Routes just point here - they don't contain logic themselves.
 
+const { randomUUID } = require("crypto");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const generateToken = require("../utils/generateToken");
+const { isDemoAccountEmail } = require("../utils/demoAccount");
 
 // POST /api/auth/register
 const registerUser = async (req, res) => {
@@ -48,13 +50,14 @@ const registerUser = async (req, res) => {
 // POST /api/auth/login
 const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       return res.status(400).json({ message: "Please enter email and password" });
     }
 
-    const user = await User.findOne({ email });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       // we keep this message vague on purpose - don't reveal whether the email exists
       return res.status(401).json({ message: "Invalid email or password" });
@@ -66,11 +69,15 @@ const loginUser = async (req, res) => {
       return res.status(401).json({ message: "Invalid email or password" });
     }
 
+    const isDemo = isDemoAccountEmail(user.email);
+    const tokenClaims = isDemo ? { demoSessionId: randomUUID() } : {};
+
     res.status(200).json({
       _id: user._id,
       name: user.name,
       email: user.email,
-      token: generateToken(user._id),
+      isDemo,
+      token: generateToken(user._id, tokenClaims),
     });
   } catch (error) {
     console.error(error);

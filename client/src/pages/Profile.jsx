@@ -12,7 +12,7 @@ import toast from "react-hot-toast";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
-const DEMO_USER_EMAIL = "demouser@gmail.com";
+const DEMO_USER_EMAIL = (import.meta.env.VITE_DEMO_EMAIL || "").trim().toLowerCase();
 
 /**
  * Displays and manages the authenticated user's profile.
@@ -29,7 +29,9 @@ function Profile() {
   const [saving, setSaving] = useState(false);
 
   const isDemoUser =
-    user?.email?.trim().toLowerCase() === DEMO_USER_EMAIL;
+    Boolean(user?.isDemo) ||
+    (Boolean(DEMO_USER_EMAIL) &&
+      user?.email?.trim().toLowerCase() === DEMO_USER_EMAIL);
 
   /**
    * Keeps the local form synchronized with authentication state.

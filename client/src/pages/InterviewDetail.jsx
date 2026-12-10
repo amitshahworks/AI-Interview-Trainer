@@ -40,7 +40,14 @@ function InterviewDetail() {
       </Link>
 
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-6">
-        <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100">{interview.role}</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100">{interview.role}</h1>
+          {interview.isSimulated && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+              Simulated Demo Feedback
+            </span>
+          )}
+        </div>
         <p className="text-sm text-gray-400 mb-3">
           {interview.interviewType} • {interview.experienceLevel} •{" "}
           {new Date(interview.createdAt).toLocaleDateString()}

@@ -55,8 +55,27 @@ const interviewSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    demoSessionId: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    isSample: {
+      type: Boolean,
+      default: false,
+    },
+    isSimulated: {
+      type: Boolean,
+      default: false,
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+interviewSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model("Interview", interviewSchema);
