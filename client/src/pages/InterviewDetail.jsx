@@ -74,8 +74,12 @@ function InterviewDetail() {
           )}
         </div>
         <p className="text-sm text-gray-400 mb-3">
-          {interview.interviewType} • {interview.experienceLevel} •{" "}
+          {interview.interviewType} • {interview.experienceLevel} • {interview.difficulty || "Medium"} •{" "}
+          {interview.totalQuestions || 5} questions •{" "}
           {new Date(interview.createdAt).toLocaleDateString()}
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          Provider: {interview.aiProvider || "Local simulation"} · Evaluation: {interview.evaluationMode || "heuristic"}
         </p>
 
         {interview.status === "completed" ? (
@@ -105,6 +109,20 @@ function InterviewDetail() {
 
       {interview.status === "completed" && (
         <section className="grid sm:grid-cols-2 gap-4 mb-6">
+          {Object.keys(interview.competencyBreakdown || {}).length > 0 && (
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+              <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
+                Competency breakdown
+              </h2>
+              <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1">
+                {Object.entries(interview.competencyBreakdown).map(([field, score]) => (
+                  <li key={field}>
+                    {field.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {score}/10
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {interview.strengths?.length > 0 && (
             <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
               <h2 className="font-medium text-green-600 mb-2 text-sm">Strengths</h2>
@@ -152,6 +170,36 @@ function InterviewDetail() {
               </ul>
             </div>
           )}
+          {interview.strongestSkills?.length > 0 && (
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+              <h2 className="font-medium text-green-600 mb-2 text-sm">Strongest skills</h2>
+              <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
+                {interview.strongestSkills.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {interview.learningPriorities?.length > 0 && (
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+              <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
+                Learning priorities
+              </h2>
+              <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
+                {interview.learningPriorities.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {interview.skillAlignment?.matchPercentage !== null &&
+            interview.skillAlignment?.matchPercentage !== undefined && (
+              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+                <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
+                  Resume and job description skill overlap
+                </h2>
+                <p className="text-sm">{interview.skillAlignment.matchPercentage}% overlap</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Not a hiring probability or a measure of job fit.
+                </p>
+              </div>
+            )}
         </section>
       )}
 
@@ -184,12 +232,30 @@ function InterviewDetail() {
                     {feedback.score}/10
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 mb-2">
-                  <p>Communication: {feedback.communication}/10</p>
-                  <p>Expression Confidence (Text-based): {feedback.confidence}/10</p>
-                  <p>Technical Accuracy: {feedback.technicalAccuracy}/10</p>
-                  <p>Grammar: {feedback.grammar}/10</p>
-                </div>
+                {feedback.isSimulated ? (
+                  <p className="mb-2">
+                    Heuristic response-structure score only; technical correctness and vocal traits were not measured.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 mb-2">
+                    {Object.entries(feedback.competencyScores || {}).map(([field, score]) => (
+                      <p key={field}>
+                        {field.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {score}/10
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {feedback.behavioralScores && (
+                  <p className="mb-2">
+                    STAR · S: {feedback.behavioralScores.situation}/10 · T: {feedback.behavioralScores.task}/10 · A: {feedback.behavioralScores.action}/10 · R: {feedback.behavioralScores.result}/10
+                  </p>
+                )}
+                {feedback.personalizedModelAnswer && (
+                  <p className="border-t border-gray-200 dark:border-gray-800 pt-2 mt-2">
+                    <span className="font-medium">Personalized model answer: </span>
+                    {feedback.personalizedModelAnswer}
+                  </p>
+                )}
                 {Array.isArray(feedback.tips) && feedback.tips.length > 0 && (
                   <ul className="border-t border-gray-200 dark:border-gray-800 pt-2 mt-2 list-disc list-inside space-y-1 text-gray-500 dark:text-gray-400">
                     {feedback.tips.map((tip, idx) => (

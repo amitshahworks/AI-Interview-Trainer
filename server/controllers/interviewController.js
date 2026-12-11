@@ -8,6 +8,8 @@ const {
   ALLOWED_ROLES,
   ALLOWED_EXPERIENCE_LEVELS,
   ALLOWED_INTERVIEW_TYPES,
+  ALLOWED_DIFFICULTIES,
+  ALLOWED_QUESTION_COUNTS,
   MAX_ANSWER_LENGTH,
   MAX_DEMO_INTERVIEWS_PER_SESSION,
   MAX_GLOBAL_DEMO_INTERVIEWS,
@@ -17,6 +19,11 @@ const {
   isDemoRequest,
   buildInterviewScopeFilter,
 } = require("../utils/demoAccount");
+const {
+  extractSkills,
+  sanitizeResumeContext,
+  sanitizeJobDescriptionContext,
+} = require("../services/contextExtractor");
 
 const activeLocks = new Map();
 
@@ -53,6 +60,169 @@ const createHttpError = (status, message) => {
   const error = new Error(message);
   error.statusCode = status;
   return error;
+};
+
+const getInterviewContext = (interview) => ({
+  role: interview.role,
+  experienceLevel: interview.experienceLevel,
+  interviewType: interview.interviewType,
+  difficulty: interview.difficulty || "Medium",
+  totalQuestions: interview.totalQuestions || 5,
+  personalizationMode: interview.personalizationMode || "standard",
+  focusTopics: interview.focusTopics || [],
+  resumeContext: interview.resumeContext || {},
+  jobDescriptionContext: interview.jobDescriptionContext || {},
+});
+
+const recordProviderUse = (interview, ...results) => {
+  const providers = new Set(interview.providersUsed || []);
+  for (const result of results) {
+    providers.add(
+      ["gemini", "openai", "simulation"].includes(result?.provider)
+        ? result.provider
+        : "simulation"
+    );
+  }
+  interview.providersUsed = [...providers];
+  interview.aiProvider =
+    providers.size > 1 ? "mixed" : [...providers][0] || "simulation";
+  interview.evaluationMode =
+    providers.has("simulation") && providers.size > 1
+      ? "mixed"
+      : providers.has("simulation")
+        ? "heuristic"
+        : "ai";
+  interview.isSimulated = Boolean(interview.isSimulated || providers.has("simulation"));
+};
+
+const buildFeedbackFields = (feedbackData, isDemo, expiresAt) => ({
+  communication: feedbackData.communication,
+  confidence: feedbackData.communication,
+  technicalAccuracy: feedbackData.technicalAccuracy,
+  grammar: feedbackData.grammar,
+  tips: feedbackData.tips,
+  score: feedbackData.score,
+  competencyScores: feedbackData.competencyScores,
+  strengths: feedbackData.strengths || [],
+  weaknesses: feedbackData.weaknesses || [],
+  missingConcepts: feedbackData.missingConcepts || [],
+  personalizedModelAnswer: feedbackData.personalizedModelAnswer || "",
+  followUpTopics: feedbackData.followUpTopics || [],
+  behavioralScores: feedbackData.behavioralScores || undefined,
+  provider: isDemo ? "simulation" : feedbackData.provider || "simulation",
+  evaluationMode: isDemo ? "heuristic" : feedbackData.evaluationMode || "heuristic",
+  isSimulated: Boolean(isDemo || feedbackData.isSimulated),
+  expiresAt,
+});
+
+const calculateSkillAlignment = (interview) => {
+  const resumeSkills = interview.resumeContext?.skills || [];
+  const requiredSkills = interview.jobDescriptionContext?.requiredSkills || [];
+  if (!resumeSkills.length || !requiredSkills.length) return null;
+  const resume = new Set(resumeSkills.map((skill) => skill.toLowerCase()));
+  const matchedSkills = requiredSkills.filter((skill) => resume.has(skill.toLowerCase()));
+  const missingSkills = requiredSkills.filter((skill) => !resume.has(skill.toLowerCase()));
+  return {
+    matchedSkills,
+    missingSkills,
+    matchPercentage: Math.round((matchedSkills.length / requiredSkills.length) * 100),
+  };
+};
+
+const hasResumeContext = (context) =>
+  Boolean(
+    context &&
+      (context.skills.length ||
+        context.programmingLanguages.length ||
+        context.projects.length ||
+        context.education.length ||
+        context.experience.length ||
+        context.certifications.length ||
+        context.achievements.length ||
+        context.experienceYears)
+  );
+
+const hasJobDescriptionContext = (context) =>
+  Boolean(
+    context &&
+      (context.targetRole ||
+        context.requiredSkills.length ||
+        context.technicalCompetencies.length ||
+        context.responsibilityAreas.length ||
+        context.behavioralCompetencies.length ||
+        context.experienceRequirement)
+  );
+
+const calculateCompetencyBreakdown = (feedbackList) => {
+  const aiEvaluations = feedbackList.filter(
+    (item) => item.evaluationMode === "ai" && !item.isSimulated
+  );
+  if (!aiEvaluations.length) return null;
+
+  const fields = [
+    "technicalAccuracy",
+    "communicationClarity",
+    "problemSolving",
+    "answerRelevance",
+    "completeness",
+    "grammarPresentation",
+  ];
+  return Object.fromEntries(
+    fields.map((field) => {
+      const scores = aiEvaluations
+        .map((item) => Number(item.competencyScores?.[field]))
+        .filter(Number.isFinite);
+      const average = scores.length
+        ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+        : 0;
+      return [field, Math.round(average * 10) / 10];
+    })
+  );
+};
+
+const applySummary = (interview, summary, feedbackList) => {
+  interview.status = "completed";
+  interview.overallScore = summary.overallScore;
+  interview.strengths = summary.strengths;
+  interview.weaknesses = summary.weaknesses;
+  interview.topicsToLearn = summary.topicsToLearn;
+  interview.nextSteps = summary.nextSteps;
+  interview.strongestSkills = summary.strongestSkills || [];
+  interview.learningPriorities = summary.learningPriorities || [];
+  interview.practiceTopics = summary.practiceTopics || summary.topicsToLearn || [];
+  interview.competencyBreakdown = calculateCompetencyBreakdown(feedbackList);
+  interview.skillAlignment = calculateSkillAlignment(interview) || {
+    matchedSkills: [],
+    missingSkills: [],
+    matchPercentage: null,
+  };
+};
+
+const getRecentAnswerContext = async (interviewId, limit = 3) => {
+  const questions = await Question.find({ interview: interviewId })
+    .sort({ order: -1 })
+    .limit(limit)
+    .lean();
+  const questionIds = questions.map((question) => question._id);
+  const [answers, feedbacks] = await Promise.all([
+    Answer.find({ question: { $in: questionIds } }).lean(),
+    Feedback.find({ interview: interviewId }).lean(),
+  ]);
+  const answerByQuestion = new Map(answers.map((answer) => [String(answer.question), answer]));
+  const feedbackByAnswer = new Map(feedbacks.map((feedback) => [String(feedback.answer), feedback]));
+  return questions
+    .reverse()
+    .map((question) => {
+      const answer = answerByQuestion.get(String(question._id));
+      const feedback = answer ? feedbackByAnswer.get(String(answer._id)) : null;
+      return {
+        question: question.text,
+        answer: answer?.text || "",
+        weakAreas: (feedback?.weaknesses || []).slice(0, 3),
+        followUpTopics: (feedback?.followUpTopics || []).slice(0, 3),
+      };
+    })
+    .filter((item) => item.answer);
 };
 
 /**
@@ -160,20 +330,23 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
             item.question.text,
             item.answer.text,
             interview.role,
-            { forceSimulated: isDemo }
+            {
+              forceSimulated: isDemo,
+              userId: String(interview.user),
+              interviewContext: getInterviewContext(interview),
+            }
           );
           await Feedback.create({
             interview: interview._id,
             answer: item.answer._id,
-            communication: feedbackData.communication,
-            confidence: feedbackData.confidence,
-            technicalAccuracy: feedbackData.technicalAccuracy,
-            grammar: feedbackData.grammar,
-            tips: feedbackData.tips,
-            score: feedbackData.score,
-            isSimulated: Boolean(isDemo || feedbackData.isSimulated),
-            expiresAt: interview.expiresAt || null,
+            ...buildFeedbackFields(
+              feedbackData,
+              isDemo,
+              interview.expiresAt || null
+            ),
           });
+          recordProviderUse(interview, feedbackData);
+          await interview.save();
         }
       }
 
@@ -191,33 +364,39 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
             interview.interviewType,
             previousQuestions,
             answeredCount + 1,
-            { forceSimulated: isDemo }
+            {
+              forceSimulated: isDemo,
+              userId: String(interview.user),
+              interviewContext: getInterviewContext(interview),
+              recentAnswers: state.details.slice(-3).map((detail) => ({
+                question: detail.question.text,
+                answer: detail.answer?.text || "",
+                weakAreas: detail.feedback?.weaknesses || [],
+                followUpTopics: detail.feedback?.followUpTopics || [],
+              })),
+            }
           );
 
           await Question.create({
             interview: interview._id,
             text: nextQuestionResult.text,
             order: answeredCount + 1,
+            focusArea: nextQuestionResult.focusArea,
+            provider: isDemo ? "simulation" : nextQuestionResult.provider,
+            evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
             expiresAt: interview.expiresAt || null,
           });
-          if (nextQuestionResult.isSimulated) {
-            interview.isSimulated = true;
-            await interview.save();
-          }
+          recordProviderUse(interview, nextQuestionResult);
+          await interview.save();
         } else if (!hasUnanswered && answeredCount >= interview.totalQuestions) {
           const allFeedback = await Feedback.find({ interview: interview._id });
           const summary = await generateSummary(interview.role, allFeedback, {
             forceSimulated: isDemo,
+            userId: String(interview.user),
+            interviewContext: getInterviewContext(interview),
           });
-          const summaryIsSimulated = Boolean(isDemo || summary.isSimulated);
-
-          interview.status = "completed";
-          interview.overallScore = summary.overallScore;
-          interview.strengths = summary.strengths;
-          interview.weaknesses = summary.weaknesses;
-          interview.topicsToLearn = summary.topicsToLearn;
-          interview.nextSteps = summary.nextSteps;
-          interview.isSimulated = Boolean(interview.isSimulated || summaryIsSimulated);
+          recordProviderUse(interview, summary);
+          applySummary(interview, summary, allFeedback);
           await interview.save();
         }
       }
@@ -240,6 +419,7 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
             id: unansweredItem.question._id,
             text: unansweredItem.question.text,
             order: unansweredItem.question.order,
+            focusArea: unansweredItem.question.focusArea,
           }
         : null,
     lastFeedback,
@@ -249,20 +429,86 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
 // POST /api/interview/start
 const startInterview = async (req, res) => {
   try {
-    const { role, experienceLevel, interviewType } = req.body || {};
+    const body = req.body || {};
+    const {
+      role,
+      experienceLevel,
+      interviewType,
+      resumeContext: rawResumeContext,
+      jobDescriptionContext: rawJobDescriptionContext,
+    } = body;
+    const difficulty = body.difficulty === undefined ? "Medium" : body.difficulty;
+    const totalQuestions = body.totalQuestions === undefined ? 5 : Number(body.totalQuestions);
+    const rawFocusTopics = body.focusTopics === undefined ? [] : body.focusTopics;
 
     if (
       !ALLOWED_ROLES.includes(role) ||
       !ALLOWED_EXPERIENCE_LEVELS.includes(experienceLevel) ||
-      !ALLOWED_INTERVIEW_TYPES.includes(interviewType)
+      !ALLOWED_INTERVIEW_TYPES.includes(interviewType) ||
+      !ALLOWED_DIFFICULTIES.includes(difficulty) ||
+      !ALLOWED_QUESTION_COUNTS.includes(totalQuestions) ||
+      !Array.isArray(rawFocusTopics) ||
+      rawFocusTopics.length > 8 ||
+      rawFocusTopics.some(
+        (topic) => typeof topic !== "string" || topic.length > 80
+      ) ||
+      (rawResumeContext !== undefined &&
+        (!rawResumeContext || typeof rawResumeContext !== "object" || Array.isArray(rawResumeContext))) ||
+      (rawJobDescriptionContext !== undefined &&
+        (!rawJobDescriptionContext ||
+          typeof rawJobDescriptionContext !== "object" ||
+          Array.isArray(rawJobDescriptionContext)))
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please select a valid role, experience level, and interview type",
+        message: "Please provide valid interview configuration and personalization context.",
       });
     }
 
     const isDemo = isDemoRequest(req);
+    if (isDemo && (rawResumeContext || rawJobDescriptionContext)) {
+      return res.status(403).json({
+        success: false,
+        message: "Resume and job description personalization are disabled for the public demo.",
+      });
+    }
+
+    const resumeContext = rawResumeContext
+      ? sanitizeResumeContext(rawResumeContext)
+      : null;
+    const jobDescriptionContext = rawJobDescriptionContext
+      ? sanitizeJobDescriptionContext(rawJobDescriptionContext)
+      : null;
+    if (rawResumeContext && !hasResumeContext(resumeContext)) {
+      return res.status(400).json({
+        success: false,
+        message: "Add at least one supported resume detail or remove the resume context.",
+      });
+    }
+    if (rawJobDescriptionContext && !hasJobDescriptionContext(jobDescriptionContext)) {
+      return res.status(400).json({
+        success: false,
+        message: "Add at least one supported job detail or remove the job description context.",
+      });
+    }
+    const retainedResumeContext = resumeContext
+      ? {
+          skills: resumeContext.skills,
+          programmingLanguages: resumeContext.programmingLanguages,
+          experienceYears: resumeContext.experienceYears,
+          projectCount: resumeContext.projectCount,
+        }
+      : null;
+    const focusTopics = extractSkills(rawFocusTopics.join(" "));
+    const personalizationMode =
+      resumeContext && jobDescriptionContext
+        ? "combined"
+        : resumeContext
+          ? "resume"
+          : jobDescriptionContext
+            ? "job-description"
+            : "standard";
+
     const lockKey = isDemo ? "start:demo-global" : `start:user:${req.user._id}`;
 
     const created = await withKeyLock(lockKey, async () => {
@@ -309,6 +555,12 @@ const startInterview = async (req, res) => {
         role,
         experienceLevel,
         interviewType,
+        difficulty,
+        totalQuestions,
+        focusTopics,
+        personalizationMode,
+        resumeContext: retainedResumeContext || undefined,
+        jobDescriptionContext: jobDescriptionContext || undefined,
         demoSessionId: isDemo ? req.demoSessionId : null,
         isSimulated: isDemo,
         expiresAt,
@@ -344,17 +596,24 @@ const startInterview = async (req, res) => {
           interviewType,
           [],
           1,
-          { forceSimulated: isDemo }
+          {
+            forceSimulated: isDemo,
+            userId: String(req.user._id),
+            interviewContext: getInterviewContext(interview),
+          }
         );
 
         const question = await Question.create({
           interview: interview._id,
           text: questionResult.text,
           order: 1,
+          focusArea: questionResult.focusArea,
+          provider: isDemo ? "simulation" : questionResult.provider,
+          evaluationMode: isDemo ? "heuristic" : questionResult.evaluationMode,
           expiresAt,
         });
 
-        interview.isSimulated = Boolean(interview.isSimulated || questionResult.isSimulated);
+        recordProviderUse(interview, questionResult);
         await interview.save();
 
         return { interview, question, isSimulated: interview.isSimulated };
@@ -368,10 +627,13 @@ const startInterview = async (req, res) => {
       interviewId: created.interview._id,
       totalQuestions: created.interview.totalQuestions,
       isSimulated: created.isSimulated,
+      provider: created.interview.aiProvider,
+      evaluationMode: created.interview.evaluationMode,
       question: {
         id: created.question._id,
         text: created.question.text,
         order: created.question.order,
+        focusArea: created.question.focusArea,
       },
     });
   } catch (error) {
@@ -462,22 +724,16 @@ const submitAnswer = async (req, res) => {
 
       const feedbackData = await evaluateAnswer(question.text, cleanAnswerText, interview.role, {
         forceSimulated: isDemo,
+        userId: String(interview.user),
+        interviewContext: getInterviewContext(interview),
       });
-
-      const isSimulated = Boolean(isDemo || feedbackData.isSimulated);
 
       const feedback = await Feedback.create({
         interview: interview._id,
         answer: answer._id,
-        communication: feedbackData.communication,
-        confidence: feedbackData.confidence,
-        technicalAccuracy: feedbackData.technicalAccuracy,
-        grammar: feedbackData.grammar,
-        tips: feedbackData.tips,
-        score: feedbackData.score,
-        isSimulated,
-        expiresAt,
+        ...buildFeedbackFields(feedbackData, isDemo, expiresAt),
       });
+      recordProviderUse(interview, feedbackData);
 
       const answeredCount = await Answer.countDocuments({ interview: interview._id });
 
@@ -492,28 +748,37 @@ const submitAnswer = async (req, res) => {
           interview.interviewType,
           previousQuestions,
           answeredCount + 1,
-          { forceSimulated: isDemo }
+          {
+            forceSimulated: isDemo,
+            userId: String(interview.user),
+            interviewContext: getInterviewContext(interview),
+            recentAnswers: await getRecentAnswerContext(interview._id),
+          }
         );
 
         const nextQuestion = await Question.create({
           interview: interview._id,
           text: nextQuestionResult.text,
           order: answeredCount + 1,
+          focusArea: nextQuestionResult.focusArea,
+          provider: isDemo ? "simulation" : nextQuestionResult.provider,
+          evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
           expiresAt,
         });
-        if (nextQuestionResult.isSimulated) {
-          interview.isSimulated = true;
-          await interview.save();
-        }
+        recordProviderUse(interview, nextQuestionResult);
+        await interview.save();
 
         return {
           feedback,
           completed: false,
-          isSimulated: Boolean(isSimulated || nextQuestionResult.isSimulated),
+          isSimulated: interview.isSimulated,
+          provider: interview.aiProvider,
+          evaluationMode: interview.evaluationMode,
           nextQuestion: {
             id: nextQuestion._id,
             text: nextQuestion.text,
             order: nextQuestion.order,
+            focusArea: nextQuestion.focusArea,
           },
         };
       }
@@ -521,24 +786,29 @@ const submitAnswer = async (req, res) => {
       const allFeedback = await Feedback.find({ interview: interview._id });
       const summary = await generateSummary(interview.role, allFeedback, {
         forceSimulated: isDemo,
+        userId: String(interview.user),
+        interviewContext: getInterviewContext(interview),
       });
 
-      const summaryIsSimulated = Boolean(isDemo || summary.isSimulated);
-
-      interview.status = "completed";
-      interview.overallScore = summary.overallScore;
-      interview.strengths = summary.strengths;
-      interview.weaknesses = summary.weaknesses;
-      interview.topicsToLearn = summary.topicsToLearn;
-      interview.nextSteps = summary.nextSteps;
-      interview.isSimulated = Boolean(interview.isSimulated || summaryIsSimulated);
+      recordProviderUse(interview, summary);
+      applySummary(interview, summary, allFeedback);
       await interview.save();
 
       return {
         feedback,
         completed: true,
-        summary: { ...summary, isSimulated: summaryIsSimulated },
-        isSimulated: summaryIsSimulated,
+        summary: {
+          ...summary,
+          isSimulated: interview.isSimulated,
+          provider: interview.aiProvider,
+          evaluationMode: interview.evaluationMode,
+          providersUsed: interview.providersUsed,
+          competencyBreakdown: interview.competencyBreakdown,
+          skillAlignment: interview.skillAlignment,
+        },
+        isSimulated: interview.isSimulated,
+        provider: interview.aiProvider,
+        evaluationMode: interview.evaluationMode,
       };
     });
 
@@ -557,7 +827,9 @@ const getHistory = async (req, res) => {
   try {
     const scopeFilter = buildInterviewScopeFilter(req);
     const interviews = await Interview.find(scopeFilter)
-      .select("role experienceLevel interviewType status overallScore isSimulated createdAt")
+      .select(
+        "role experienceLevel interviewType difficulty totalQuestions personalizationMode status overallScore isSimulated aiProvider evaluationMode providersUsed createdAt"
+      )
       .sort({ createdAt: -1 })
       .lean();
     return res.status(200).json(interviews);
@@ -595,6 +867,9 @@ const getInterviewSession = async (req, res) => {
       totalQuestions: interview.totalQuestions,
       answeredCount: recovered.answeredCount,
       isSimulated: Boolean(isDemo || interview.isSimulated),
+      provider: interview.aiProvider,
+      evaluationMode: interview.evaluationMode,
+      providersUsed: interview.providersUsed,
       currentQuestion: recovered.currentQuestion,
       lastFeedback: recovered.lastFeedback,
       details: recovered.details,
@@ -626,6 +901,8 @@ const getInterviewDetail = async (req, res) => {
       details: recovered.details,
       currentQuestion: recovered.currentQuestion,
       answeredCount: recovered.answeredCount,
+      provider: interview.aiProvider,
+      evaluationMode: interview.evaluationMode,
     });
   } catch (error) {
     console.error("Get interview detail error:", error.message);

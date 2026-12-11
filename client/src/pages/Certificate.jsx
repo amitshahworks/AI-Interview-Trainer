@@ -36,6 +36,8 @@ function Certificate() {
           summary: {
             overallScore: interview.overallScore,
             isSimulated: Boolean(interview.isSimulated),
+            provider: interview.aiProvider || "simulation",
+            evaluationMode: interview.evaluationMode || "heuristic",
           },
         });
       } catch (err) {
@@ -105,6 +107,12 @@ function Certificate() {
             Simulated Practice Session
           </p>
         )}
+
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+          {summary?.evaluationMode === "ai"
+            ? `AI-generated evaluation · ${summary.provider || "AI provider"}`
+            : "Simulated heuristic evaluation"}
+        </p>
 
         <p className="text-xs text-gray-400 mt-6">
           AI Interview Trainer • {dateText}

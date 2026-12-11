@@ -91,7 +91,14 @@ function History() {
                 <p className="font-medium text-gray-700 dark:text-gray-200">{interview.role}</p>
                 <p className="text-xs text-gray-400 mt-0.5">
                   {interview.interviewType} • {interview.experienceLevel} •{" "}
+                  {interview.difficulty || "Medium"} • {interview.totalQuestions || 5} questions •{" "}
                   {new Date(interview.createdAt).toLocaleDateString()}
+                </p>
+                <p className="text-[11px] text-gray-400 mt-1">
+                  {interview.personalizationMode && interview.personalizationMode !== "standard"
+                    ? `${interview.personalizationMode.replace("-", " ")} · `
+                    : ""}
+                  {interview.aiProvider || "Local simulation"} · {interview.evaluationMode || "heuristic"}
                 </p>
               </div>
 

@@ -69,13 +69,43 @@ const genericQuestions = [
   "Describe a challenge you faced recently and how you solved it.",
   "What are you most proud of in your work so far?",
   "Do you have any questions for us?",
+  "How do you decide which task to prioritize when several are urgent?",
+  "Describe how you learn a new tool or technology.",
+  "Tell me about feedback that changed how you work.",
+  "How do you validate that a solution meets its requirements?",
+  "What trade-off have you made in a recent project, and why?",
+  "How do you explain a complex idea to someone outside your field?",
+  "Describe a time you had to adapt to a change in direction.",
+  "How do you identify risks before they affect a project?",
+  "What would you improve about a project you recently completed?",
+  "How do you approach collaboration when teammates disagree?",
+  "What signals tell you that a project is ready to ship?",
+  "How do you balance short-term delivery with long-term quality?",
+  "Describe a process you improved and how you measured the result.",
+  "How do you respond when an initial solution does not work?",
+  "Which area of this role would you most like to develop further?",
 ];
 
-// Picks a question by order (1-based) for a given role.
-// If we run out of questions in the bank, it just cycles back around.
-const getFallbackQuestion = (role, order) => {
+const normalizeQuestion = (question) =>
+  String(question || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+// Picks an unasked deterministic question, falling back to an order-specific prompt.
+const getFallbackQuestion = (role, order, previousQuestions = []) => {
   const list = questionBank[role] || genericQuestions;
-  return list[(order - 1) % list.length];
+  const genericIndex = Math.max(0, order - list.length - 1);
+  const candidates = [
+    ...list.slice(Math.max(0, order - 1)),
+    ...list.slice(0, Math.max(0, order - 1)),
+    ...genericQuestions.slice(genericIndex),
+    ...genericQuestions.slice(0, genericIndex),
+  ];
+  const asked = new Set(previousQuestions.map(normalizeQuestion));
+  const available = candidates.find((question) => !asked.has(normalizeQuestion(question)));
+  if (available) return available;
+  return `For question ${order}, describe a practical challenge relevant to the ${role} role and how you would address it.`;
 };
 
 module.exports = { getFallbackQuestion };

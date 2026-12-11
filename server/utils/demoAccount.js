@@ -16,7 +16,15 @@ const ALLOWED_ROLES = Object.freeze([
 ]);
 
 const ALLOWED_EXPERIENCE_LEVELS = Object.freeze(["Fresher", "Mid", "Senior"]);
-const ALLOWED_INTERVIEW_TYPES = Object.freeze(["Technical", "HR"]);
+const ALLOWED_INTERVIEW_TYPES = Object.freeze([
+  "Technical",
+  "HR",
+  "Behavioral",
+  "Managerial",
+  "Mixed",
+]);
+const ALLOWED_DIFFICULTIES = Object.freeze(["Easy", "Medium", "Hard"]);
+const ALLOWED_QUESTION_COUNTS = Object.freeze([5, 10, 15, 20]);
 
 const MAX_ANSWER_LENGTH = 4000;
 const MAX_DEMO_INTERVIEWS_PER_SESSION = 5;
@@ -85,6 +93,8 @@ module.exports = {
   ALLOWED_ROLES,
   ALLOWED_EXPERIENCE_LEVELS,
   ALLOWED_INTERVIEW_TYPES,
+  ALLOWED_DIFFICULTIES,
+  ALLOWED_QUESTION_COUNTS,
   MAX_ANSWER_LENGTH,
   MAX_DEMO_INTERVIEWS_PER_SESSION,
   MAX_GLOBAL_DEMO_INTERVIEWS,

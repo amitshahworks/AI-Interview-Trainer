@@ -25,6 +25,39 @@ const interviewSchema = new mongoose.Schema(
       type: String, // e.g. "Technical" or "HR"
       required: true,
     },
+    difficulty: {
+      type: String,
+      enum: ["Easy", "Medium", "Hard"],
+      default: "Medium",
+    },
+    focusTopics: {
+      type: [String],
+      default: [],
+    },
+    personalizationMode: {
+      type: String,
+      enum: ["standard", "resume", "job-description", "combined"],
+      default: "standard",
+    },
+    resumeContext: {
+      skills: { type: [String], default: [] },
+      programmingLanguages: { type: [String], default: [] },
+      projects: { type: [String], default: [] },
+      education: { type: [String], default: [] },
+      experience: { type: [String], default: [] },
+      certifications: { type: [String], default: [] },
+      achievements: { type: [String], default: [] },
+      experienceYears: { type: Number, default: 0 },
+      projectCount: { type: Number, default: 0 },
+    },
+    jobDescriptionContext: {
+      targetRole: { type: String, default: "" },
+      requiredSkills: { type: [String], default: [] },
+      technicalCompetencies: { type: [String], default: [] },
+      responsibilityAreas: { type: [String], default: [] },
+      behavioralCompetencies: { type: [String], default: [] },
+      experienceRequirement: { type: String, default: "" },
+    },
     totalQuestions: {
       type: Number,
       default: 5, // keep sessions short and simple
@@ -54,6 +87,46 @@ const interviewSchema = new mongoose.Schema(
     nextSteps: {
       type: [String],
       default: [],
+    },
+    strongestSkills: {
+      type: [String],
+      default: [],
+    },
+    learningPriorities: {
+      type: [String],
+      default: [],
+    },
+    practiceTopics: {
+      type: [String],
+      default: [],
+    },
+    competencyBreakdown: {
+      technicalAccuracy: { type: Number, default: null },
+      communicationClarity: { type: Number, default: null },
+      problemSolving: { type: Number, default: null },
+      answerRelevance: { type: Number, default: null },
+      completeness: { type: Number, default: null },
+      grammarPresentation: { type: Number, default: null },
+    },
+    skillAlignment: {
+      matchedSkills: { type: [String], default: [] },
+      missingSkills: { type: [String], default: [] },
+      matchPercentage: { type: Number, default: null },
+    },
+    aiProvider: {
+      type: String,
+      enum: ["gemini", "openai", "simulation", "mixed"],
+      default: "simulation",
+    },
+    providersUsed: {
+      type: [String],
+      enum: ["gemini", "openai", "simulation"],
+      default: [],
+    },
+    evaluationMode: {
+      type: String,
+      enum: ["ai", "heuristic", "mixed"],
+      default: "heuristic",
     },
     demoSessionId: {
       type: String,

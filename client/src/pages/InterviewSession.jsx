@@ -19,6 +19,8 @@ function InterviewSession() {
   const [isSimulated, setIsSimulated] = useState(
     Boolean(user?.isDemo)
   );
+  const [provider, setProvider] = useState(user?.isDemo ? "simulation" : "simulation");
+  const [evaluationMode, setEvaluationMode] = useState(user?.isDemo ? "heuristic" : "heuristic");
   const [loadingSession, setLoadingSession] = useState(true);
   const [loadError, setLoadError] = useState(null);
 
@@ -56,6 +58,14 @@ function InterviewSession() {
               weaknesses: data.interview.weaknesses || [],
               topicsToLearn: data.interview.topicsToLearn || [],
               nextSteps: data.interview.nextSteps || [],
+              strongestSkills: data.interview.strongestSkills || [],
+              learningPriorities: data.interview.learningPriorities || [],
+              practiceTopics: data.interview.practiceTopics || [],
+              competencyBreakdown: data.interview.competencyBreakdown || {},
+              skillAlignment: data.interview.skillAlignment || null,
+              provider: data.interview.aiProvider || "simulation",
+              providersUsed: data.interview.providersUsed || [],
+              evaluationMode: data.interview.evaluationMode || "heuristic",
               isSimulated: Boolean(data.interview.isSimulated || data.isSimulated),
             },
           },
@@ -65,6 +75,8 @@ function InterviewSession() {
 
       setTotalQuestions(data.totalQuestions || 5);
       setIsSimulated(Boolean(data.isSimulated || isDemoUser));
+      setProvider(data.provider || "simulation");
+      setEvaluationMode(data.evaluationMode || "heuristic");
       setQuestion(data.currentQuestion || null);
 
       if (!data.currentQuestion) {
@@ -165,6 +177,8 @@ function InterviewSession() {
 
       setFeedback(res.data.feedback);
       setIsSimulated((previous) => previous || Boolean(res.data.isSimulated));
+      setProvider(res.data.provider || res.data.feedback?.provider || "simulation");
+      setEvaluationMode(res.data.evaluationMode || res.data.feedback?.evaluationMode || "heuristic");
 
       if (res.data.completed) {
         setPendingCompletion(res.data.summary);
@@ -232,7 +246,13 @@ function InterviewSession() {
     return <Loader text="Loading question..." />;
   }
 
-  const showingSimulated = Boolean(feedback?.isSimulated || isSimulated);
+  const showingSimulated = Boolean(feedback?.isSimulated);
+  const providerLabel = {
+    gemini: "Gemini",
+    openai: "OpenAI",
+    simulation: "Local simulation",
+    mixed: "Mixed providers",
+  }[provider] || "Local simulation";
 
   return (
     <main className="max-w-2xl mx-auto px-4 py-8">
@@ -246,15 +266,20 @@ function InterviewSession() {
       <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-4">
         <div className="flex items-center justify-between gap-2 mb-2">
           <p className="text-xs text-indigo-500 font-medium">
-            {isSimulated ? "Simulated Interviewer" : "AI Interviewer"}
+            {isSimulated ? "Simulated Interviewer" : `${providerLabel} Interviewer`}
           </p>
           {isSimulated && (
             <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-              Simulated Mode
+              {evaluationMode === "mixed" ? "Mixed AI / simulated" : "Simulated Mode"}
             </span>
           )}
         </div>
         <h1 className="text-gray-800 dark:text-gray-100 text-lg font-medium">{question.text}</h1>
+        {question.focusArea && (
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            Focus: {question.focusArea}
+          </p>
+        )}
       </section>
 
       {feedback ? (
@@ -279,12 +304,59 @@ function InterviewSession() {
             </p>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600 dark:text-gray-300 mb-4">
-            <p>Communication: {feedback.communication}/10</p>
-            <p>Expression Confidence (Text-based): {feedback.confidence}/10</p>
-            <p>Technical Accuracy: {feedback.technicalAccuracy}/10</p>
-            <p>Grammar: {feedback.grammar}/10</p>
-          </div>
+          {showingSimulated ? (
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+              Heuristic response-structure score: {feedback.score}/10. No competency or technical-correctness measurement is made.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600 dark:text-gray-300 mb-4">
+              {Object.entries(feedback.competencyScores || {}).map(([label, score]) => (
+                <p key={label}>
+                  {label.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {score}/10
+                </p>
+              ))}
+            </div>
+          )}
+
+          {feedback.behavioralScores && (
+            <div className="mb-4 border-t border-gray-100 dark:border-gray-700 pt-3">
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+                Behavioral STAR rubric
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
+                {Object.entries(feedback.behavioralScores).map(([label, score]) => (
+                  <p key={label}>{label[0].toUpperCase() + label.slice(1)}: {score}/10</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(feedback.strengths) && feedback.strengths.length > 0 && (
+            <div className="mb-3">
+              <p className="text-xs font-medium text-green-600 mb-1">Strengths</p>
+              <ul className="list-disc list-inside space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                {feedback.strengths.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {Array.isArray(feedback.weaknesses) && feedback.weaknesses.length > 0 && (
+            <div className="mb-3">
+              <p className="text-xs font-medium text-amber-600 mb-1">Areas to improve</p>
+              <ul className="list-disc list-inside space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                {feedback.weaknesses.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {feedback.personalizedModelAnswer && (
+            <div className="mb-4 rounded-lg bg-indigo-50 dark:bg-indigo-950/30 p-3">
+              <p className="text-xs font-medium text-indigo-700 dark:text-indigo-300 mb-1">
+                Personalized model answer
+              </p>
+              <p className="text-xs text-gray-700 dark:text-gray-300">
+                {feedback.personalizedModelAnswer}
+              </p>
+            </div>
+          )}
 
           {Array.isArray(feedback.tips) && feedback.tips.length > 0 && (
             <div className="mb-4 border-t border-gray-100 dark:border-gray-700 pt-3">

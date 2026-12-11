@@ -23,6 +23,35 @@ const feedbackSchema = new mongoose.Schema(
       type: [String], // a short list of improvement tips
       default: [],
     },
+    competencyScores: {
+      technicalAccuracy: Number,
+      communicationClarity: Number,
+      problemSolving: Number,
+      answerRelevance: Number,
+      completeness: Number,
+      grammarPresentation: Number,
+    },
+    strengths: { type: [String], default: [] },
+    weaknesses: { type: [String], default: [] },
+    missingConcepts: { type: [String], default: [] },
+    personalizedModelAnswer: { type: String, default: "" },
+    followUpTopics: { type: [String], default: [] },
+    behavioralScores: {
+      situation: Number,
+      task: Number,
+      action: Number,
+      result: Number,
+    },
+    provider: {
+      type: String,
+      enum: ["gemini", "openai", "simulation"],
+      default: "simulation",
+    },
+    evaluationMode: {
+      type: String,
+      enum: ["ai", "heuristic"],
+      default: "heuristic",
+    },
     score: {
       type: Number, // overall score for this one answer, out of 10
       required: true,

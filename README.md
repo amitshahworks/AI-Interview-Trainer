@@ -1,88 +1,101 @@
 # AI Interview Trainer
 
-A full-stack web app that helps users practice for technical and HR interviews. The AI asks questions one at a time, evaluates each answer, and gives an overall performance summary at the end.
+A React, Express, and MongoDB app for practicing role-based interviews. It supports configurable sessions, optional resume/job-description personalization, adaptive question progression, structured written-answer feedback, and a final learning summary.
 
 ## Features
-- JWT authentication (register/login/logout)
-- Dashboard with total interviews, average score, improvement graph, and recent activity
-- Interview setup (choose role, experience level, interview type)
-- AI-driven interview session - one question at a time, typed or spoken answers
-- Per-answer feedback (communication, confidence, technical accuracy, grammar, score)
-- End-of-interview summary (strengths, weaknesses, topics to learn, next steps)
-- Interview history - view past sessions, see full Q&A breakdown, delete sessions
-- Profile page with name + photo update
-- Dark mode toggle
-- Dummy leaderboard
-- Printable certificate of completion
 
-## Tech Stack
-- **Frontend:** React (Vite), React Router, Tailwind CSS, Axios, react-hot-toast, lucide-react
-- **Backend:** Node.js, Express.js
-- **Database:** MongoDB + Mongoose
-- **Auth:** JWT
-- **AI:** OpenAI API (falls back to a local question bank + simple scoring if no API key is set, so the app still works without one)
-- **Voice input:** Browser's built-in SpeechRecognition API (no extra service needed)
+- JWT authentication and isolated public demo sessions
+- Interview setup for role, experience, interview type, difficulty, focus topics, and 5/10/15/20 questions
+- Optional resume context from PDF, DOCX, TXT, or pasted text
+- Optional job description extraction and resume/JD skill-overlap summary
+- Gemini-backed structured AI responses, optional OpenAI fallback, and deterministic local simulation
+- Adaptive question generation with duplicate-question prevention and refresh recovery
+- Structured evaluation of written answers, including STAR components for Behavioral/Mixed interviews
+- Interview history, Q&A breakdown, summary, and printable certificate
+- Public demo stays simulated and cannot upload personal resume/JD context
 
-## Folder Structure
-```
-client/
-  src/
-    components/   -> shared UI pieces (Navbar, Loader, ProgressBar, etc.)
-    pages/        -> one file per route/page
-    hooks/        -> custom hooks (e.g. useSpeechToText)
-    context/      -> AuthContext, ThemeContext
-    services/     -> axios instance (api.js)
-server/
-  controllers/    -> route logic
-  models/         -> Mongoose schemas (User, Interview, Question, Answer, Feedback)
-  routes/         -> Express route definitions
-  middleware/     -> JWT auth middleware
-  config/         -> database connection
-  utils/          -> AI helper + fallback question bank
-```
+## Tech stack
 
-## Setup
+- **Frontend:** React, Vite, React Router, Tailwind CSS, Axios, Vitest
+- **Backend:** Node.js, Express, Multer, worker threads
+- **Database:** MongoDB and Mongoose
+- **AI:** Official Google Gen AI JavaScript SDK (`@google/genai`); optional existing OpenAI client; local simulation fallback
+- **Resume parsers:** `pdf-parse` and Mammoth
 
-Use a local MongoDB instance and copy the example files before starting:
+## Local setup
 
-```
+Use Node.js `>=22.13.0` and a local MongoDB instance. Copy the examples:
+
+```sh
 cp server/.env.example server/.env
 cp client/.env.example client/.env
 ```
 
-Set `JWT_SECRET` in `server/.env` to a private random value of at least 32 characters. Keep `OPENAI_API_KEY` empty to stay within the strict ₹0 budget; the app uses local simulated question and feedback logic without making AI API calls. Do not put secrets in `client/.env`.
+Set a private `JWT_SECRET` of at least 32 characters in `server/.env`. The example defaults to `AI_PROVIDER=simulation`; it makes no provider API calls and requires no API key. Never put provider keys in `client/.env` or frontend code.
 
 ### Backend
-```
+
+```sh
 cd server
-npm install
+npm ci
 npm run dev
 ```
-The backend listens on `http://localhost:5001`.
+
+The backend defaults to `http://localhost:5001`.
 
 ### Frontend
-```
+
+```sh
 cd client
-npm install
+npm ci
 npm run dev
 ```
 
-Visit `http://localhost:5173`, register a local account, and start a simulated practice interview.
+Open `http://localhost:5173`.
 
-### Local checks
-Run the checks from each package directory:
+## AI provider configuration
 
-```
-npm run lint
-npm test
-npm run build   # client only
-npm audit
-```
+`AI_PROVIDER` is explicit opt-in:
 
-The backend integration tests use in-memory model doubles and do not require a MongoDB service or external AI credentials. GitHub Actions runs lint, tests, builds, and dependency audits on pushes and pull requests; it does not deploy.
+- `simulation` (default): local deterministic questions and heuristic feedback; no provider request.
+- `gemini`: use Gemini when `GEMINI_API_KEY` is configured. If an `OPENAI_API_KEY` is also explicitly configured, OpenAI may be used as the secondary provider after Gemini fails.
+- `openai`: use the optional OpenAI provider. It does not silently activate when `AI_PROVIDER` is unset.
 
-## API Routes
-```
+`GEMINI_MODEL` and `OPENAI_MODEL` select model IDs. The Gemini example uses `gemini-4-hydrogen`; check the current [Google Gen AI SDK documentation](https://ai.google.dev/gemini-api/docs) and your account's model availability before changing it. The model remains configurable and is not included in the frontend bundle. Provider calls request JSON-schema output, disable interaction storage/automatic continuation, use bounded timeouts, retry only transient errors, and validate every response before use. Authentication/configuration failures are not retried. Invalid responses and quota exhaustion fall back to simulation.
+
+Available server variables are in [server/.env.example](./server/.env.example). Defaults and bounds:
+
+| Variable | Default | Purpose |
+| --- | ---: | --- |
+| `AI_REQUEST_TIMEOUT_MS` | 12000 | Per-request timeout (1000–30000 ms) |
+| `AI_MAX_RETRIES` | 1 | Additional transient-error retries (0–3) |
+| `AI_USER_REQUESTS_PER_HOUR` | 60 | Provider calls per user per hour |
+| `AI_GLOBAL_REQUESTS_PER_HOUR` | 300 | Provider calls across this server process per hour |
+| `AI_MAX_CONCURRENT_REQUESTS` | 3 | Simultaneous provider calls per server process |
+| `AI_MAX_INPUT_CHARS` | 14000 | Maximum approximate prompt size in characters |
+| `AI_MAX_OUTPUT_CHARS` | 10000 | Maximum accepted structured response size |
+| `AI_MAX_OUTPUT_TOKENS` | 1200 | Upper bound on generated output |
+| `MAX_RESUME_SIZE_BYTES` | 2097152 | Maximum upload size (2 MiB) |
+| `MAX_EXTRACTED_TEXT_LENGTH` | 20000 | Maximum extracted or pasted resume text |
+| `MAX_JOB_DESCRIPTION_LENGTH` | 12000 | Maximum job description text |
+
+The rate and concurrency counters are in memory and apply per Node process. If the service is deployed with multiple replicas, each replica has its own counters; use a shared rate-limit store before relying on these values as a deployment-wide quota. Provider free-tier availability and quotas are set by the provider and can change. No paid provider is enabled by default.
+
+## Resume privacy and parsing
+
+PDF, DOCX, and TXT files are size/type/signature checked and parsed locally in a resource-limited worker with a timeout; PDF extraction processes at most the first 30 pages. No uploaded original file is written to disk or MongoDB; macros and embedded scripts are not executed. Pasted resume and job-description text is parsed locally without an AI call. The user can review and edit extracted structured fields before the interview starts.
+
+Only minimal reviewed fields are retained on that interview record: recognized skills and programming languages, experience years, and project count. Project descriptions, education, certifications, achievements, the original file, and full source text are not persisted; deleting the interview removes retained context. Provider prompts receive a bounded subset of normalized skill/competency labels and counts rather than raw resume/JD text. Treat uploaded content and interview answers as untrusted; prompt instructions explicitly isolate them as data. Extraction is deterministic taxonomy/section parsing, not a claim of perfect resume understanding.
+
+The public demo never calls live providers and cannot process uploaded/pasted resume or job-description context. AI provider credentials and model errors are never returned to the browser or written to request logs.
+
+## Evaluation limitations
+
+AI evaluations assess the submitted written answer. Local simulation estimates written response length/structure only. Neither mode measures vocal confidence, predicts hiring outcomes, or determines real-world job fit. Resume/JD alignment is a simple overlap of extracted skill labels, not a hiring probability.
+
+## API routes
+
+```text
 POST   /api/auth/register
 POST   /api/auth/login
 POST   /api/auth/demo
@@ -90,6 +103,8 @@ GET    /api/auth/config
 GET    /api/user/profile
 PUT    /api/user/profile
 
+POST   /api/interview/context/parse       # authenticated, local text extraction
+POST   /api/interview/context/resume      # authenticated multipart resume parsing
 POST   /api/interview/start
 POST   /api/interview/answer
 GET    /api/interview/history
@@ -100,8 +115,15 @@ DELETE /api/interview/:id
 GET    /api/dashboard
 ```
 
-## Future Improvements
-- Real cross-user leaderboard (currently a demo with sample data)
-- Whisper API integration for more accurate speech-to-text
-- Skill badges based on performance trends
-- Export interview history as PDF
+## Quality checks
+
+Run from the relevant package directory:
+
+```sh
+npm run lint
+npm test
+npm run build   # client only
+npm audit
+```
+
+Automated tests use mocked providers and local/simulated behavior; no paid AI calls are made. For local API/browser verification, use a separate MongoDB database name such as `ai-interview-trainer-phase2-test`, never a production URI. GitHub Actions runs lint, tests, builds, and dependency audits; it does not deploy.
