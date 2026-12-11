@@ -5,6 +5,7 @@ const {
   startInterview,
   submitAnswer,
   getHistory,
+  getInterviewSession,
   getInterviewDetail,
   deleteInterview,
 } = require("../controllers/interviewController");
@@ -35,6 +36,7 @@ const createInterviewRoutes = ({ interviewStartLimiter, interviewAnswerLimiter }
   router.post("/start", protect, effectiveStartLimiter, startInterview);
   router.post("/answer", protect, effectiveAnswerLimiter, submitAnswer);
   router.get("/history", protect, getHistory);
+  router.get("/:id/session", protect, getInterviewSession);
   router.get("/:id", protect, getInterviewDetail);
   router.delete("/:id", protect, deleteInterview);
 

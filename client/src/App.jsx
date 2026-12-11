@@ -1,16 +1,10 @@
-/**
- * Root application component.
- *
- * Defines all public and protected routes. Public registration is disabled for
- * the deployed portfolio demo, and unknown routes are redirected safely.
- */
-
 import { Routes, Route, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import PrivateRoute from "./components/PrivateRoute";
 import { useAuth } from "./context/AuthContext";
 
 import Login from "./pages/Login";
+import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import InterviewSetup from "./pages/InterviewSetup";
 import InterviewSession from "./pages/InterviewSession";
@@ -21,14 +15,8 @@ import Profile from "./pages/Profile";
 import Certificate from "./pages/Certificate";
 import Leaderboard from "./pages/Leaderboard";
 
-/**
- * Renders the application routes and shared navigation.
- *
- * @returns {JSX.Element} Root application component.
- */
 function App() {
   const { user } = useAuth();
-
   const defaultRoute = user ? "/dashboard" : "/login";
 
   return (
@@ -36,22 +24,16 @@ function App() {
       <Navbar />
 
       <Routes>
-        <Route
-          path="/"
-          element={<Navigate to={defaultRoute} replace />}
-        />
+        <Route path="/" element={<Navigate to={defaultRoute} replace />} />
 
         <Route
           path="/login"
-          element={
-            user ? <Navigate to="/dashboard" replace /> : <Login />
-          }
+          element={user ? <Navigate to="/dashboard" replace /> : <Login />}
         />
 
-        {/* Public account registration is disabled for the deployed demo. */}
         <Route
           path="/register"
-          element={<Navigate to="/login" replace />}
+          element={user ? <Navigate to="/dashboard" replace /> : <Register />}
         />
 
         <Route
@@ -135,10 +117,7 @@ function App() {
           }
         />
 
-        <Route
-          path="*"
-          element={<Navigate to={defaultRoute} replace />}
-        />
+        <Route path="*" element={<Navigate to={defaultRoute} replace />} />
       </Routes>
     </div>
   );

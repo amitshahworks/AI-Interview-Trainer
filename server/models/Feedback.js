@@ -40,5 +40,7 @@ const feedbackSchema = new mongoose.Schema(
 );
 
 feedbackSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+feedbackSchema.index({ interview: 1, answer: 1 });
+feedbackSchema.index({ answer: 1 });
 
 module.exports = mongoose.model("Feedback", feedbackSchema);

@@ -55,15 +55,28 @@ const createHttpError = (status, message) => {
   return error;
 };
 
+/**
+ * Deletes an interview and all dependent Question, Answer, and Feedback records.
+ *
+ * @param {import("mongoose").Types.ObjectId|string} interviewId Target interview id.
+ */
 const deleteInterviewCascade = async (interviewId) => {
   const questions = await Question.find({ interview: interviewId }).select("_id");
   const questionIds = questions.map((q) => q._id);
-  const answers = await Answer.find({ question: { $in: questionIds } }).select("_id");
+  const answers = await Answer.find({
+    $or: [{ interview: interviewId }, { question: { $in: questionIds } }],
+  }).select("_id");
   const answerIds = answers.map((a) => a._id);
 
-  await Feedback.deleteMany({ answer: { $in: answerIds } });
-  await Answer.deleteMany({ question: { $in: questionIds } });
-  await Question.deleteMany({ interview: interviewId });
+  await Promise.all([
+    Feedback.deleteMany({
+      $or: [{ interview: interviewId }, { answer: { $in: answerIds } }],
+    }),
+    Answer.deleteMany({
+      $or: [{ interview: interviewId }, { question: { $in: questionIds } }],
+    }),
+    Question.deleteMany({ interview: interviewId }),
+  ]);
   await Interview.deleteOne({ _id: interviewId });
 };
 
@@ -99,6 +112,140 @@ const pruneStaleDemoInterviewsIfNeeded = async (demoUserId) => {
   });
 };
 
+/**
+ * Fetches batched Q&A details and repairs any interrupted interview state
+ * (e.g. missing feedback or missing next question after an interrupted POST).
+ *
+ * @param {object} interview Mongoose Interview document.
+ * @param {boolean} isDemo Whether request is from the demo user.
+ * @returns {Promise<{ details: Array, currentQuestion: object|null, answeredCount: number, lastFeedback: object|null }>}
+ */
+const loadAndRecoverInterviewState = async (interview, isDemo) => {
+  const buildBatchedDetails = async () => {
+    const [questions, answers, feedbacks] = await Promise.all([
+      Question.find({ interview: interview._id }).sort({ order: 1 }),
+      Answer.find({ interview: interview._id }),
+      Feedback.find({ interview: interview._id }),
+    ]);
+
+    const answerByQuestionId = new Map(answers.map((a) => [String(a.question), a]));
+    const feedbackByAnswerId = new Map(feedbacks.map((f) => [String(f.answer), f]));
+
+    const details = questions.map((question) => {
+      const answer = answerByQuestionId.get(String(question._id)) || null;
+      const feedback = answer ? feedbackByAnswerId.get(String(answer._id)) || null : null;
+      return { question, answer, feedback };
+    });
+
+    return { questions, answers, details };
+  };
+
+  let state = await buildBatchedDetails();
+  const hasMissingFeedback = state.details.some((d) => d.answer && !d.feedback);
+  const allQuestionsAnswered =
+    state.questions.length > 0 && state.details.every((d) => Boolean(d.answer));
+
+  const needsRecovery =
+    hasMissingFeedback ||
+    (interview.status === "in-progress" && allQuestionsAnswered);
+
+  if (needsRecovery) {
+    await withKeyLock(`answer:interview:${interview._id}`, async () => {
+      state = await buildBatchedDetails();
+
+      // 1. Recover any Answer missing its Feedback
+      for (const item of state.details) {
+        if (item.answer && !item.feedback) {
+          const feedbackData = await evaluateAnswer(
+            item.question.text,
+            item.answer.text,
+            interview.role,
+            { forceSimulated: isDemo }
+          );
+          await Feedback.create({
+            interview: interview._id,
+            answer: item.answer._id,
+            communication: feedbackData.communication,
+            confidence: feedbackData.confidence,
+            technicalAccuracy: feedbackData.technicalAccuracy,
+            grammar: feedbackData.grammar,
+            tips: feedbackData.tips,
+            score: feedbackData.score,
+            isSimulated: Boolean(isDemo || feedbackData.isSimulated),
+            expiresAt: interview.expiresAt || null,
+          });
+        }
+      }
+
+      // 2. Recover missing nextQuestion or final summary if interview is still in-progress
+      if (interview.status === "in-progress") {
+        state = await buildBatchedDetails();
+        const answeredCount = state.details.filter((d) => Boolean(d.answer)).length;
+        const hasUnanswered = state.details.some((d) => !d.answer);
+
+        if (!hasUnanswered && answeredCount < interview.totalQuestions) {
+          const previousQuestions = state.questions.map((q) => q.text);
+          const nextQuestionResult = await generateQuestion(
+            interview.role,
+            interview.experienceLevel,
+            interview.interviewType,
+            previousQuestions,
+            answeredCount + 1,
+            { forceSimulated: isDemo }
+          );
+
+          await Question.create({
+            interview: interview._id,
+            text: nextQuestionResult.text,
+            order: answeredCount + 1,
+            expiresAt: interview.expiresAt || null,
+          });
+          if (nextQuestionResult.isSimulated) {
+            interview.isSimulated = true;
+            await interview.save();
+          }
+        } else if (!hasUnanswered && answeredCount >= interview.totalQuestions) {
+          const allFeedback = await Feedback.find({ interview: interview._id });
+          const summary = await generateSummary(interview.role, allFeedback, {
+            forceSimulated: isDemo,
+          });
+          const summaryIsSimulated = Boolean(isDemo || summary.isSimulated);
+
+          interview.status = "completed";
+          interview.overallScore = summary.overallScore;
+          interview.strengths = summary.strengths;
+          interview.weaknesses = summary.weaknesses;
+          interview.topicsToLearn = summary.topicsToLearn;
+          interview.nextSteps = summary.nextSteps;
+          interview.isSimulated = Boolean(interview.isSimulated || summaryIsSimulated);
+          await interview.save();
+        }
+      }
+
+      state = await buildBatchedDetails();
+    });
+  }
+
+  const unansweredItem = state.details.find((d) => !d.answer) || null;
+  const answeredItems = state.details.filter((d) => Boolean(d.answer));
+  const lastFeedback =
+    answeredItems.length > 0 ? answeredItems[answeredItems.length - 1].feedback : null;
+
+  return {
+    details: state.details,
+    answeredCount: answeredItems.length,
+    currentQuestion:
+      interview.status === "in-progress" && unansweredItem
+        ? {
+            id: unansweredItem.question._id,
+            text: unansweredItem.question.text,
+            order: unansweredItem.question.order,
+          }
+        : null,
+    lastFeedback,
+  };
+};
+
 // POST /api/interview/start
 const startInterview = async (req, res) => {
   try {
@@ -110,6 +257,7 @@ const startInterview = async (req, res) => {
       !ALLOWED_INTERVIEW_TYPES.includes(interviewType)
     ) {
       return res.status(400).json({
+        success: false,
         message: "Please select a valid role, experience level, and interview type",
       });
     }
@@ -166,53 +314,60 @@ const startInterview = async (req, res) => {
         expiresAt,
       });
 
-      if (isDemo) {
-        const [postSessionCount, postGlobalCount] = await Promise.all([
-          Interview.countDocuments({
-            user: req.user._id,
-            demoSessionId: req.demoSessionId,
-          }),
-          Interview.countDocuments({
-            user: req.user._id,
-            demoSessionId: { $ne: null },
-          }),
-        ]);
+      try {
+        if (isDemo) {
+          const [postSessionCount, postGlobalCount] = await Promise.all([
+            Interview.countDocuments({
+              user: req.user._id,
+              demoSessionId: req.demoSessionId,
+            }),
+            Interview.countDocuments({
+              user: req.user._id,
+              demoSessionId: { $ne: null },
+            }),
+          ]);
 
-        if (
-          postSessionCount > MAX_DEMO_INTERVIEWS_PER_SESSION ||
-          postGlobalCount > MAX_GLOBAL_DEMO_INTERVIEWS
-        ) {
-          await Interview.deleteOne({ _id: interview._id });
-          throw createHttpError(
-            429,
-            "Demo interview quota exceeded. Please try again shortly."
-          );
+          if (
+            postSessionCount > MAX_DEMO_INTERVIEWS_PER_SESSION ||
+            postGlobalCount > MAX_GLOBAL_DEMO_INTERVIEWS
+          ) {
+            throw createHttpError(
+              429,
+              "Demo interview quota exceeded. Please try again shortly."
+            );
+          }
         }
+
+        const questionResult = await generateQuestion(
+          role,
+          experienceLevel,
+          interviewType,
+          [],
+          1,
+          { forceSimulated: isDemo }
+        );
+
+        const question = await Question.create({
+          interview: interview._id,
+          text: questionResult.text,
+          order: 1,
+          expiresAt,
+        });
+
+        interview.isSimulated = Boolean(interview.isSimulated || questionResult.isSimulated);
+        await interview.save();
+
+        return { interview, question, isSimulated: interview.isSimulated };
+      } catch (innerError) {
+        await deleteInterviewCascade(interview._id).catch(() => {});
+        throw innerError;
       }
-
-      const questionText = await generateQuestion(
-        role,
-        experienceLevel,
-        interviewType,
-        [],
-        1,
-        { forceSimulated: isDemo }
-      );
-
-      const question = await Question.create({
-        interview: interview._id,
-        text: questionText,
-        order: 1,
-        expiresAt,
-      });
-
-      return { interview, question };
     });
 
     return res.status(201).json({
       interviewId: created.interview._id,
       totalQuestions: created.interview.totalQuestions,
-      isSimulated: isDemo,
+      isSimulated: created.isSimulated,
       question: {
         id: created.question._id,
         text: created.question.text,
@@ -221,10 +376,10 @@ const startInterview = async (req, res) => {
     });
   } catch (error) {
     if (error.statusCode) {
-      return res.status(error.statusCode).json({ message: error.message });
+      return res.status(error.statusCode).json({ success: false, message: error.message });
     }
-    console.error(error);
-    return res.status(500).json({ message: "Could not start interview" });
+    console.error("Start interview error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not start interview" });
   }
 };
 
@@ -237,16 +392,17 @@ const submitAnswer = async (req, res) => {
       !mongoose.Types.ObjectId.isValid(interviewId) ||
       !mongoose.Types.ObjectId.isValid(questionId)
     ) {
-      return res.status(404).json({ message: "Interview or question not found" });
+      return res.status(404).json({ success: false, message: "Interview or question not found" });
     }
 
     if (typeof answerText !== "string" || !answerText.trim()) {
-      return res.status(400).json({ message: "Please provide a non-empty answer" });
+      return res.status(400).json({ success: false, message: "Please provide a non-empty answer" });
     }
 
     const cleanAnswerText = answerText.trim();
     if (cleanAnswerText.length > MAX_ANSWER_LENGTH) {
       return res.status(400).json({
+        success: false,
         message: `Answer must be ${MAX_ANSWER_LENGTH} characters or fewer.`,
       });
     }
@@ -326,11 +482,11 @@ const submitAnswer = async (req, res) => {
       const answeredCount = await Answer.countDocuments({ interview: interview._id });
 
       if (answeredCount < interview.totalQuestions) {
-        const previousQuestions = (await Question.find({ interview: interview._id })).map(
-          (q) => q.text
-        );
+        const previousQuestions = (
+          await Question.find({ interview: interview._id }).sort({ order: 1 })
+        ).map((q) => q.text);
 
-        const nextQuestionText = await generateQuestion(
+        const nextQuestionResult = await generateQuestion(
           interview.role,
           interview.experienceLevel,
           interview.interviewType,
@@ -341,15 +497,19 @@ const submitAnswer = async (req, res) => {
 
         const nextQuestion = await Question.create({
           interview: interview._id,
-          text: nextQuestionText,
+          text: nextQuestionResult.text,
           order: answeredCount + 1,
           expiresAt,
         });
+        if (nextQuestionResult.isSimulated) {
+          interview.isSimulated = true;
+          await interview.save();
+        }
 
         return {
           feedback,
           completed: false,
-          isSimulated,
+          isSimulated: Boolean(isSimulated || nextQuestionResult.isSimulated),
           nextQuestion: {
             id: nextQuestion._id,
             text: nextQuestion.text,
@@ -385,10 +545,10 @@ const submitAnswer = async (req, res) => {
     return res.status(200).json(result);
   } catch (error) {
     if (error.statusCode) {
-      return res.status(error.statusCode).json({ message: error.message });
+      return res.status(error.statusCode).json({ success: false, message: error.message });
     }
-    console.error(error);
-    return res.status(500).json({ message: "Could not submit answer" });
+    console.error("Submit answer error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not submit answer" });
   }
 };
 
@@ -396,11 +556,52 @@ const submitAnswer = async (req, res) => {
 const getHistory = async (req, res) => {
   try {
     const scopeFilter = buildInterviewScopeFilter(req);
-    const interviews = await Interview.find(scopeFilter).sort({ createdAt: -1 });
+    const interviews = await Interview.find(scopeFilter)
+      .select("role experienceLevel interviewType status overallScore isSimulated createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
     return res.status(200).json(interviews);
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Could not fetch interview history" });
+    console.error("Get history error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not fetch interview history" });
+  }
+};
+
+// GET /api/interview/:id/session
+const getInterviewSession = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Interview not found" });
+    }
+
+    const scopeFilter = buildInterviewScopeFilter(req);
+    const interview = await Interview.findOne({ _id: req.params.id, ...scopeFilter });
+    if (!interview) {
+      return res.status(404).json({ success: false, message: "Interview not found" });
+    }
+
+    const isDemo = isDemoRequest(req);
+    if (isDemo && !interview.demoSessionId) {
+      return res.status(403).json({
+        success: false,
+        message: "Shared sample interviews are read-only in demo mode.",
+      });
+    }
+
+    const recovered = await loadAndRecoverInterviewState(interview, isDemo);
+
+    return res.status(200).json({
+      interview,
+      totalQuestions: interview.totalQuestions,
+      answeredCount: recovered.answeredCount,
+      isSimulated: Boolean(isDemo || interview.isSimulated),
+      currentQuestion: recovered.currentQuestion,
+      lastFeedback: recovered.lastFeedback,
+      details: recovered.details,
+    });
+  } catch (error) {
+    console.error("Get interview session error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not load interview session" });
   }
 };
 
@@ -408,29 +609,27 @@ const getHistory = async (req, res) => {
 const getInterviewDetail = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Interview not found" });
+      return res.status(404).json({ success: false, message: "Interview not found" });
     }
 
     const scopeFilter = buildInterviewScopeFilter(req);
     const interview = await Interview.findOne({ _id: req.params.id, ...scopeFilter });
     if (!interview) {
-      return res.status(404).json({ message: "Interview not found" });
+      return res.status(404).json({ success: false, message: "Interview not found" });
     }
 
-    const questions = await Question.find({ interview: interview._id }).sort({ order: 1 });
+    const isDemo = isDemoRequest(req);
+    const recovered = await loadAndRecoverInterviewState(interview, isDemo);
 
-    const details = await Promise.all(
-      questions.map(async (question) => {
-        const answer = await Answer.findOne({ question: question._id });
-        const feedback = answer ? await Feedback.findOne({ answer: answer._id }) : null;
-        return { question, answer, feedback };
-      })
-    );
-
-    return res.status(200).json({ interview, details });
+    return res.status(200).json({
+      interview,
+      details: recovered.details,
+      currentQuestion: recovered.currentQuestion,
+      answeredCount: recovered.answeredCount,
+    });
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Could not fetch interview details" });
+    console.error("Get interview detail error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not fetch interview details" });
   }
 };
 
@@ -438,22 +637,23 @@ const getInterviewDetail = async (req, res) => {
 const deleteInterview = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ message: "Interview not found" });
+      return res.status(404).json({ success: false, message: "Interview not found" });
     }
 
     const interview = await Interview.findOne({ _id: req.params.id, user: req.user._id });
     if (!interview) {
-      return res.status(404).json({ message: "Interview not found" });
+      return res.status(404).json({ success: false, message: "Interview not found" });
     }
 
     if (isDemoRequest(req)) {
       if (!interview.demoSessionId) {
         return res.status(403).json({
+          success: false,
           message: "Shared sample interviews cannot be deleted in demo mode.",
         });
       }
       if (interview.demoSessionId !== req.demoSessionId) {
-        return res.status(404).json({ message: "Interview not found" });
+        return res.status(404).json({ success: false, message: "Interview not found" });
       }
     }
 
@@ -461,9 +661,16 @@ const deleteInterview = async (req, res) => {
 
     return res.status(200).json({ message: "Interview deleted" });
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Could not delete interview" });
+    console.error("Delete interview error:", error.message);
+    return res.status(500).json({ success: false, message: "Could not delete interview" });
   }
 };
 
-module.exports = { startInterview, submitAnswer, getHistory, getInterviewDetail, deleteInterview };
+module.exports = {
+  startInterview,
+  submitAnswer,
+  getHistory,
+  getInterviewSession,
+  getInterviewDetail,
+  deleteInterview,
+};

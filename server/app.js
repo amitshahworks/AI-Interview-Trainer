@@ -1,10 +1,18 @@
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
+const { validateEnv } = require("./config/env");
 const createAuthRoutes = require("./routes/authRoutes");
 const createInterviewRoutes = require("./routes/interviewRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
 const userRoutes = require("./routes/userRoutes");
 const { createRateLimiter } = require("./middleware/rateLimit");
+const {
+  rejectUnsafeInput,
+  safeRequestLogger,
+  apiNotFoundHandler,
+  globalErrorHandler,
+} = require("./middleware/security");
 
 const DEFAULT_ALLOWED_ORIGINS = ["https://ai-interview-trainer-pro.vercel.app"];
 const DEV_ALLOWED_ORIGINS = [
@@ -39,15 +47,25 @@ const isOriginAllowed = (origin, allowedOrigins) => {
 };
 
 const createApp = (options = {}) => {
+  validateEnv({ requireMongoUri: false });
+
   const app = express();
   app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    })
+  );
+  app.use(safeRequestLogger);
 
   const allowedOrigins = buildAllowedOrigins(options.allowedOrigins || []);
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (origin && !isOriginAllowed(origin, allowedOrigins)) {
-      return res.status(403).json({ message: "Origin not allowed by CORS" });
+      return res.status(403).json({ success: false, message: "Origin not allowed by CORS" });
     }
     return next();
   });
@@ -78,6 +96,10 @@ const createApp = (options = {}) => {
     res.send("AI Interview Trainer API is running");
   });
 
+  app.get("/api/health", (req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
   app.use("/api", apiLimiter);
 
   const jsonStandardLimit = express.json({ limit: "100kb" });
@@ -85,18 +107,23 @@ const createApp = (options = {}) => {
   app.use(
     "/api/auth",
     jsonStandardLimit,
+    rejectUnsafeInput,
     createAuthRoutes({ loginLimiter: options.loginLimiter })
   );
   app.use(
     "/api/interview",
     jsonStandardLimit,
+    rejectUnsafeInput,
     createInterviewRoutes({
       interviewStartLimiter: options.interviewStartLimiter,
       interviewAnswerLimiter: options.interviewAnswerLimiter,
     })
   );
-  app.use("/api/dashboard", jsonStandardLimit, dashboardRoutes);
+  app.use("/api/dashboard", jsonStandardLimit, rejectUnsafeInput, dashboardRoutes);
   app.use("/api/user", userRoutes);
+
+  app.use("/api", apiNotFoundHandler);
+  app.use(globalErrorHandler);
 
   return app;
 };

@@ -8,6 +8,7 @@
 
 const User = require("../models/User");
 const { isDemoAccountEmail, isDemoRequest } = require("../utils/demoAccount");
+const { validateName, validateProfilePhoto } = require("../utils/validation");
 
 /**
  * Returns the authenticated user's profile.
@@ -29,9 +30,6 @@ const getProfile = async (req, res) => {
 /**
  * Updates the authenticated user's name and profile photo.
  *
- * The shared demo account cannot be modified because its credentials are
- * publicly available on the deployed application's login page.
- *
  * @param {import("express").Request} req Express request with profile data.
  * @param {import("express").Response} res Express response.
  * @returns {Promise<void>}
@@ -40,6 +38,7 @@ const updateProfile = async (req, res) => {
   try {
     if (isDemoRequest(req)) {
       return res.status(403).json({
+        success: false,
         message: "Profile and password modifications are disabled for the public demo account.",
       });
     }
@@ -48,24 +47,34 @@ const updateProfile = async (req, res) => {
 
     if (!user) {
       return res.status(404).json({
+        success: false,
         message: "User not found",
       });
     }
 
     if (isDemoAccountEmail(user.email)) {
       return res.status(403).json({
+        success: false,
         message: "Profile and password modifications are disabled for the public demo account.",
       });
     }
 
     const { name, profilePhoto } = req.body || {};
 
-    if (typeof name === "string" && name.trim()) {
-      user.name = name.trim().slice(0, 80);
+    if (name !== undefined) {
+      const nameCheck = validateName(name);
+      if (!nameCheck.valid) {
+        return res.status(400).json({ success: false, message: nameCheck.message });
+      }
+      user.name = nameCheck.value;
     }
 
-    if (typeof profilePhoto === "string" && profilePhoto.trim()) {
-      user.profilePhoto = profilePhoto;
+    if (profilePhoto !== undefined) {
+      const photoCheck = validateProfilePhoto(profilePhoto);
+      if (!photoCheck.valid) {
+        return res.status(400).json({ success: false, message: photoCheck.message });
+      }
+      user.profilePhoto = photoCheck.value;
     }
 
     const updatedUser = await user.save();
@@ -78,9 +87,10 @@ const updateProfile = async (req, res) => {
       isDemo: false,
     });
   } catch (error) {
-    console.error("Failed to update user profile:", error);
+    console.error("Failed to update user profile:", error.message);
 
     return res.status(500).json({
+      success: false,
       message: "Could not update profile",
     });
   }

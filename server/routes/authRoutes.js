@@ -1,5 +1,10 @@
 const express = require("express");
-const { loginUser } = require("../controllers/authController");
+const {
+  getAuthConfig,
+  registerUser,
+  loginUser,
+  loginDemoUser,
+} = require("../controllers/authController");
 const { createRateLimiter } = require("../middleware/rateLimit");
 
 const createAuthRoutes = ({ loginLimiter } = {}) => {
@@ -14,14 +19,10 @@ const createAuthRoutes = ({ loginLimiter } = {}) => {
       message: "Too many login attempts. Please wait a few minutes and try again.",
     });
 
-  router.post("/register", (req, res) => {
-    return res.status(403).json({
-      success: false,
-      message: "Public registration is disabled for this portfolio demo.",
-    });
-  });
-
+  router.get("/config", getAuthConfig);
+  router.post("/register", effectiveLoginLimiter, registerUser);
   router.post("/login", effectiveLoginLimiter, loginUser);
+  router.post("/demo", effectiveLoginLimiter, loginDemoUser);
 
   return router;
 };

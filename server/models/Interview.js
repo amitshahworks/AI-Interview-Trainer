@@ -77,5 +77,8 @@ const interviewSchema = new mongoose.Schema(
 );
 
 interviewSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+interviewSchema.index({ user: 1, createdAt: -1 });
+interviewSchema.index({ user: 1, status: 1, createdAt: -1 });
+interviewSchema.index({ user: 1, demoSessionId: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Interview", interviewSchema);

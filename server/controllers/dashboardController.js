@@ -14,7 +14,10 @@ const getDashboardStats = async (req, res) => {
     const completedInterviews = await Interview.find({
       ...scopeFilter,
       status: "completed",
-    }).sort({ createdAt: 1 }); // oldest first, so the graph reads left-to-right
+    })
+      .select("createdAt overallScore role")
+      .sort({ createdAt: 1 })
+      .lean(); // oldest first, so the graph reads left-to-right
 
     const totalInterviews = completedInterviews.length;
 
@@ -36,8 +39,10 @@ const getDashboardStats = async (req, res) => {
 
     // recent activity - last 5 interviews, completed or not
     const recentActivity = await Interview.find(scopeFilter)
+      .select("role interviewType status overallScore createdAt")
       .sort({ createdAt: -1 })
-      .limit(5);
+      .limit(5)
+      .lean();
 
     res.status(200).json({
       totalInterviews,

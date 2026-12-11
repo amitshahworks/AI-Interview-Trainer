@@ -1,56 +1,19 @@
-
-/**
- * User profile page.
- *
- * Allows regular users to update their display name and profile photo. The
- * shared public demo account is read-only so visitors cannot modify profile
- * information used by other recruiters or evaluators.
- */
-
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import toast from "react-hot-toast";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
-const DEMO_USER_EMAIL = (import.meta.env.VITE_DEMO_EMAIL || "").trim().toLowerCase();
+const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
-/**
- * Displays and manages the authenticated user's profile.
- *
- * @returns {JSX.Element} User profile page.
- */
 function Profile() {
   const { user, login } = useAuth();
 
   const [name, setName] = useState(user?.name || "");
-  const [photoPreview, setPhotoPreview] = useState(
-    user?.profilePhoto || ""
-  );
+  const [photoPreview, setPhotoPreview] = useState(user?.profilePhoto || "");
   const [saving, setSaving] = useState(false);
 
-  const isDemoUser =
-    Boolean(user?.isDemo) ||
-    (Boolean(DEMO_USER_EMAIL) &&
-      user?.email?.trim().toLowerCase() === DEMO_USER_EMAIL);
+  const isDemoUser = Boolean(user?.isDemo);
 
-  /**
-   * Keeps the local form synchronized with authentication state.
-   *
-   * This is useful when the authenticated user data changes after login,
-   * profile updates, or local-storage restoration.
-   */
-  useEffect(() => {
-    setName(user?.name || "");
-    setPhotoPreview(user?.profilePhoto || "");
-  }, [user?.name, user?.profilePhoto]);
-
-  /**
-   * Reads a selected profile image and creates a local preview.
-   *
-   * Demo users cannot select a new image because their profile is read-only.
-   *
-   * @param {React.ChangeEvent<HTMLInputElement>} event File input event.
-   */
   const handlePhotoChange = (event) => {
     if (isDemoUser) {
       toast.error("Profile editing is disabled for the demo account.");
@@ -58,19 +21,15 @@ function Profile() {
     }
 
     const file = event.target.files?.[0];
+    if (!file) return;
 
-    if (!file) {
-      return;
-    }
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select a valid image file.");
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
+      toast.error("Please select a PNG, JPEG, or WEBP image (SVG is not allowed).");
       event.target.value = "";
       return;
     }
 
     const maxFileSize = 2 * 1024 * 1024;
-
     if (file.size > maxFileSize) {
       toast.error("Profile photo must be smaller than 2 MB.");
       event.target.value = "";
@@ -78,27 +37,16 @@ function Profile() {
     }
 
     const reader = new FileReader();
-
     reader.onloadend = () => {
-      setPhotoPreview(reader.result);
+      setPhotoPreview(typeof reader.result === "string" ? reader.result : "");
     };
-
     reader.onerror = () => {
       toast.error("Could not read the selected image.");
       event.target.value = "";
     };
-
     reader.readAsDataURL(file);
   };
 
-  /**
-   * Saves profile changes for non-demo users.
-   *
-   * Authentication context is updated only after the backend confirms that
-   * the profile was saved successfully.
-   *
-   * @returns {Promise<void>}
-   */
   const handleSave = async () => {
     if (isDemoUser) {
       toast.error("Profile editing is disabled for the demo account.");
@@ -106,9 +54,8 @@ function Profile() {
     }
 
     const trimmedName = name.trim();
-
-    if (!trimmedName) {
-      toast.error("Please enter your full name.");
+    if (trimmedName.length < 2) {
+      toast.error("Name must be at least 2 characters.");
       return;
     }
 
@@ -125,19 +72,14 @@ function Profile() {
         ...response.data,
         token: user.token,
       });
+      setName(response.data.name || trimmedName);
+      setPhotoPreview(response.data.profilePhoto || "");
 
       toast.success("Profile updated successfully");
     } catch (error) {
-      const message =
-        error.response?.data?.message || "Could not update profile";
-
-      /*
-       * Restore the server-backed profile values when the update fails so the
-       * page does not continue displaying unsaved local changes.
-       */
+      const message = error.response?.data?.message || "Could not update profile";
       setName(user?.name || "");
       setPhotoPreview(user?.profilePhoto || "");
-
       toast.error(message);
     } finally {
       setSaving(false);
@@ -152,10 +94,8 @@ function Profile() {
             <p className="text-sm font-medium text-amber-800 dark:text-amber-300">
               Demo profile is read-only
             </p>
-
             <p className="mt-1 text-xs leading-5 text-amber-700 dark:text-amber-400">
-              Profile changes are disabled to keep the shared demo account
-              consistent for every visitor.
+              Profile changes are disabled to keep the shared demo account consistent for every visitor.
             </p>
           </div>
         )}
@@ -172,48 +112,53 @@ function Profile() {
           )}
         </div>
 
-        <label
-          className={`text-xs font-medium ${
-            isDemoUser
-              ? "cursor-not-allowed text-gray-400"
-              : "cursor-pointer text-indigo-600 hover:text-indigo-700"
-          }`}
-        >
-          {isDemoUser ? "Photo editing disabled" : "Change photo"}
-
-          <input
-            type="file"
-            accept="image/*"
-            onChange={handlePhotoChange}
-            disabled={isDemoUser || saving}
-            className="hidden"
-          />
-        </label>
-
-        <div className="mt-5 text-left">
+        <div className="flex items-center justify-center gap-3">
           <label
-            htmlFor="profile-name"
-            className="text-sm text-gray-600 dark:text-gray-300"
+            className={`text-xs font-medium ${
+              isDemoUser
+                ? "cursor-not-allowed text-gray-400"
+                : "cursor-pointer text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+            }`}
           >
-            Full Name
+            {isDemoUser ? "Photo editing disabled" : "Change photo"}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handlePhotoChange}
+              disabled={isDemoUser || saving}
+              className="hidden"
+            />
           </label>
 
+          {!isDemoUser && photoPreview && (
+            <button
+              type="button"
+              onClick={() => setPhotoPreview("")}
+              disabled={saving}
+              className="text-xs font-medium text-red-500 hover:underline disabled:opacity-50"
+            >
+              Remove photo
+            </button>
+          )}
+        </div>
+
+        <div className="mt-5 text-left">
+          <label htmlFor="profile-name" className="text-sm text-gray-600 dark:text-gray-300">
+            Full Name
+          </label>
           <input
             id="profile-name"
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
             disabled={isDemoUser || saving}
+            maxLength={80}
             className="mt-1 mb-4 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:disabled:bg-gray-950 dark:disabled:text-gray-500"
           />
 
-          <label
-            htmlFor="profile-email"
-            className="text-sm text-gray-600 dark:text-gray-300"
-          >
+          <label htmlFor="profile-email" className="text-sm text-gray-600 dark:text-gray-300">
             Email
           </label>
-
           <input
             id="profile-email"
             type="email"

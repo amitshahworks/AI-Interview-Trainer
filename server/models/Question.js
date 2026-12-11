@@ -27,5 +27,6 @@ const questionSchema = new mongoose.Schema(
 );
 
 questionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+questionSchema.index({ interview: 1, order: 1 });
 
 module.exports = mongoose.model("Question", questionSchema);

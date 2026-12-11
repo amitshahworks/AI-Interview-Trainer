@@ -33,15 +33,7 @@ function InterviewSetup() {
     setLoading(true);
     try {
       const res = await api.post("/interview/start", { role, experienceLevel, interviewType });
-      // pass the first question along via navigation state so the
-      // session page doesn't need a second API call right away
-      navigate(`/interview/session/${res.data.interviewId}`, {
-        state: {
-          question: res.data.question,
-          totalQuestions: res.data.totalQuestions,
-          isSimulated: Boolean(res.data.isSimulated),
-        },
-      });
+      navigate(`/interview/session/${res.data.interviewId}`);
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not start the interview. Please try again.");
     } finally {
@@ -56,7 +48,7 @@ function InterviewSetup() {
           Set up your mock interview
         </h1>
         <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">
-          Choose a role and we'll generate questions for you.
+          Choose a role and we&apos;ll generate questions for you.
         </p>
 
         <label className="text-sm text-gray-600 dark:text-gray-300">Role</label>

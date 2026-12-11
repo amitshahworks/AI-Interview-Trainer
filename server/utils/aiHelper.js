@@ -23,12 +23,109 @@ const setOpenAIClientForTests = (client) => {
 };
 
 const safeParseJSON = (text) => {
-  try {
-    const match = text.match(/\{[\s\S]*\}/);
-    return match ? JSON.parse(match[0]) : JSON.parse(text);
-  } catch (error) {
+  if (typeof text !== "string" || !text.trim()) {
     return null;
   }
+  try {
+    const match = text.match(/\{[\s\S]*\}/);
+    const parsed = match ? JSON.parse(match[0]) : JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const clampScore = (value, min = 1, max = 10) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  const clamped = Math.min(max, Math.max(min, num));
+  return Math.round(clamped * 10) / 10;
+};
+
+const sanitizeStringArray = (value, { minItems = 1, maxItems = 6, maxLength = 280 } = {}) => {
+  if (!Array.isArray(value)) return null;
+  const cleaned = value
+    .filter((item) => typeof item === "string")
+    .map((item) => item.trim().slice(0, maxLength))
+    .filter(Boolean)
+    .slice(0, maxItems);
+
+  return cleaned.length >= minItems ? cleaned : null;
+};
+
+/**
+ * Validates and clamps an AI-generated per-answer feedback payload.
+ *
+ * @param {unknown} raw Raw parsed AI JSON.
+ * @returns {object|null} Validated feedback object, or null if malformed.
+ */
+const validateFeedbackPayload = (raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const communication = clampScore(raw.communication, 1, 10);
+  const confidence = clampScore(raw.confidence, 1, 10);
+  const technicalAccuracy = clampScore(raw.technicalAccuracy, 1, 10);
+  const grammar = clampScore(raw.grammar, 1, 10);
+  const score = clampScore(raw.score, 1, 10);
+  const tips = sanitizeStringArray(raw.tips, { minItems: 1, maxItems: 5 });
+
+  if (
+    communication === null ||
+    confidence === null ||
+    technicalAccuracy === null ||
+    grammar === null ||
+    score === null ||
+    !tips
+  ) {
+    return null;
+  }
+
+  return {
+    communication,
+    confidence,
+    technicalAccuracy,
+    grammar,
+    tips,
+    score,
+  };
+};
+
+/**
+ * Validates and clamps an AI-generated interview summary payload.
+ *
+ * @param {unknown} raw Raw parsed AI JSON.
+ * @returns {object|null} Validated summary object, or null if malformed.
+ */
+const validateSummaryPayload = (raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const overallScore = clampScore(raw.overallScore, 1, 10);
+  const strengths = sanitizeStringArray(raw.strengths, { minItems: 1, maxItems: 6 });
+  const weaknesses = sanitizeStringArray(raw.weaknesses, { minItems: 1, maxItems: 6 });
+  const topicsToLearn = sanitizeStringArray(raw.topicsToLearn, { minItems: 1, maxItems: 6 });
+  const nextSteps = sanitizeStringArray(raw.nextSteps, { minItems: 1, maxItems: 6 });
+
+  if (
+    overallScore === null ||
+    !strengths ||
+    !weaknesses ||
+    !topicsToLearn ||
+    !nextSteps
+  ) {
+    return null;
+  }
+
+  return {
+    overallScore,
+    strengths,
+    weaknesses,
+    topicsToLearn,
+    nextSteps,
+  };
 };
 
 const buildDeterministicFeedback = (answerText) => {
@@ -36,22 +133,22 @@ const buildDeterministicFeedback = (answerText) => {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  const lengthScore = Math.min(9, Math.max(4, Math.round(words.length / 8)));
-  const hasTechnicalDetail = words.length >= 18;
-  const technicalAccuracy = hasTechnicalDetail
-    ? Math.min(9, lengthScore + 1)
+  const lengthScore = Math.min(8, Math.max(4, Math.round(words.length / 10) + 3));
+  const hasStructuredDetail = words.length >= 20;
+  const technicalPlaceholder = hasStructuredDetail
+    ? Math.min(8, lengthScore + 1)
     : lengthScore;
 
   return {
     communication: lengthScore,
-    confidence: Math.min(9, lengthScore),
-    technicalAccuracy,
-    grammar: 8,
+    confidence: Math.min(8, lengthScore),
+    technicalAccuracy: technicalPlaceholder,
+    grammar: 7,
     tips: [
-      "Simulated demo feedback: include concrete metrics or outcomes to strengthen your impact.",
-      "Structure your explanation using Situation, Task, Action, and Result (STAR).",
+      "Simulated mode heuristic (response length/structure estimate — not live AI technical grading or vocal confidence analysis).",
+      "Add concrete technical details, trade-offs, and measurable outcomes (STAR structure) to strengthen your response.",
     ],
-    score: Math.round(((lengthScore * 2 + technicalAccuracy + 8) / 4) * 10) / 10,
+    score: Math.round(((lengthScore * 2 + technicalPlaceholder + 7) / 4) * 10) / 10,
     isSimulated: true,
   };
 };
@@ -66,20 +163,20 @@ const buildDeterministicSummary = (role, feedbackList) => {
   return {
     overallScore: Math.round(avgScore * 10) / 10,
     strengths: [
-      "Communicated answers clearly and stayed focused on the prompt",
-      `Addressed core expectations for the ${role} track`,
+      "Completed all prompts with clear written structure",
+      `Practiced core themes relevant to the ${role} track (simulated mode)`,
     ],
     weaknesses: [
-      "Could expand on edge cases and real-world trade-offs",
-      "Some responses could include measurable results",
+      "Simulated scoring cannot verify deep technical correctness or vocal delivery",
+      "Consider expanding answers with concrete trade-offs and measurable outcomes",
     ],
     topicsToLearn: [
-      `Core ${role} architecture and debugging patterns`,
-      "Structuring concise answers using the STAR method",
+      `Core ${role} architecture, edge cases, and debugging workflows`,
+      "Structuring concise answers using Situation, Task, Action, and Result (STAR)",
     ],
     nextSteps: [
-      "Sign in with a full user account for live OpenAI-powered evaluation",
-      "Review each question breakdown and refine shorter answers with concrete examples",
+      "Configure a live AI API key in a non-demo environment for real technical evaluation",
+      "Review each Q&A item below and refine shorter answers with specific examples",
     ],
     isSimulated: true,
   };
@@ -97,7 +194,7 @@ const generateQuestion = async (
   const client = forceSimulated ? null : options.openaiClient || getOpenAIClient();
 
   if (!client) {
-    return getFallbackQuestion(role, order);
+    return { text: getFallbackQuestion(role, order), isSimulated: true };
   }
 
   try {
@@ -110,14 +207,16 @@ Respond with ONLY the question text, nothing else.`;
       model: "gpt-4o-mini",
       messages: [{ role: "system", content: systemPrompt }],
       temperature: 0.7,
-      max_tokens: 100,
+      max_tokens: 120,
     });
 
-    const question = completion.choices[0].message.content.trim();
-    return question || getFallbackQuestion(role, order);
+    const question = completion?.choices?.[0]?.message?.content?.trim();
+    return question
+      ? { text: question, isSimulated: false }
+      : { text: getFallbackQuestion(role, order), isSimulated: true };
   } catch (error) {
     console.error("AI question generation failed, using fallback:", error.message);
-    return getFallbackQuestion(role, order);
+    return { text: getFallbackQuestion(role, order), isSimulated: true };
   }
 };
 
@@ -130,11 +229,12 @@ const evaluateAnswer = async (questionText, answerText, role, options = {}) => {
   }
 
   try {
-    const systemPrompt = `You are an interview coach evaluating a candidate's answer for a ${role} role.
+    const systemPrompt = `You are an interview coach evaluating a candidate's written answer transcript for a ${role} role.
 Question: "${questionText}"
 Answer: "${answerText}"
 
-Rate the answer on a scale of 1-10 for each category, and give 2 short improvement tips.
+Rate the written response on a scale of 1-10 for each category, and give 2 short improvement tips.
+Note: Base confidence strictly on written clarity and assertiveness of phrasing (not vocal audio).
 Respond with ONLY valid JSON in this exact format, no extra text:
 {
   "communication": <number 1-10>,
@@ -152,12 +252,13 @@ Respond with ONLY valid JSON in this exact format, no extra text:
       max_tokens: 300,
     });
 
-    const parsed = safeParseJSON(completion.choices[0].message.content);
-    if (!parsed) {
+    const parsed = safeParseJSON(completion?.choices?.[0]?.message?.content);
+    const validated = validateFeedbackPayload(parsed);
+    if (!validated) {
       return buildDeterministicFeedback(answerText);
     }
 
-    return { ...parsed, isSimulated: false };
+    return { ...validated, isSimulated: false };
   } catch (error) {
     console.error("AI evaluation failed, using fallback:", error.message);
     return buildDeterministicFeedback(answerText);
@@ -193,12 +294,13 @@ Respond with ONLY valid JSON in this exact format, no extra text:
       max_tokens: 400,
     });
 
-    const parsed = safeParseJSON(completion.choices[0].message.content);
-    if (!parsed) {
+    const parsed = safeParseJSON(completion?.choices?.[0]?.message?.content);
+    const validated = validateSummaryPayload(parsed);
+    if (!validated) {
       return buildDeterministicSummary(role, feedbackList);
     }
 
-    return { ...parsed, isSimulated: false };
+    return { ...validated, isSimulated: false };
   } catch (error) {
     console.error("AI summary generation failed, using fallback:", error.message);
     return buildDeterministicSummary(role, feedbackList);
@@ -210,4 +312,7 @@ module.exports = {
   evaluateAnswer,
   generateSummary,
   setOpenAIClientForTests,
+  validateFeedbackPayload,
+  validateSummaryPayload,
+  safeParseJSON,
 };

@@ -1,10 +1,6 @@
-// pages/History.jsx
-// Lists all of the user's past interviews, with options to view details
-// or delete them.
-
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { Trash2, Eye } from "lucide-react";
+import { Trash2, Eye, Play } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../services/api";
 import Loader from "../components/Loader";
@@ -12,21 +8,31 @@ import Loader from "../components/Loader";
 function History() {
   const [interviews, setInterviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     try {
       const res = await api.get("/interview/history");
       setInterviews(res.data);
-    } catch (error) {
+    } catch {
+      setError(true);
       toast.error("Could not load interview history");
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  const retryHistory = () => {
+    setLoading(true);
+    setError(false);
+    fetchHistory();
   };
 
   useEffect(() => {
+    // State updates happen after the history request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchHistory();
-  }, []);
+  }, [fetchHistory]);
 
   const handleDelete = async (id) => {
     const confirmed = window.confirm("Delete this interview? This can't be undone.");
@@ -36,23 +42,40 @@ function History() {
       await api.delete(`/interview/${id}`);
       setInterviews((prev) => prev.filter((i) => i._id !== id));
       toast.success("Interview deleted");
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Could not delete interview");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not delete interview");
     }
   };
 
   if (loading) return <Loader text="Loading history..." />;
 
+  if (error) {
+    return (
+      <main className="max-w-md mx-auto px-4 py-14 text-center">
+        <p className="text-gray-700 dark:text-gray-200 font-medium mb-2">
+          Could not load your interview history
+        </p>
+        <button
+          type="button"
+          onClick={retryHistory}
+          className="mt-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700"
+        >
+          Retry
+        </button>
+      </main>
+    );
+  }
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
+    <main className="max-w-3xl mx-auto px-4 py-8">
       <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-5">
         Previous Interviews
       </h1>
 
       {interviews.length === 0 ? (
         <p className="text-gray-400 text-sm">
-          You haven't done any interviews yet.{" "}
-          <Link to="/interview/setup" className="text-indigo-600">
+          You haven&apos;t done any interviews yet.{" "}
+          <Link to="/interview/setup" className="text-indigo-600 dark:text-indigo-400 hover:underline">
             Start one now
           </Link>
           .
@@ -62,7 +85,7 @@ function History() {
           {interviews.map((interview) => (
             <div
               key={interview._id}
-              className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-4 flex items-center justify-between"
+              className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-4 flex items-center justify-between gap-3"
             >
               <div>
                 <p className="font-medium text-gray-700 dark:text-gray-200">{interview.role}</p>
@@ -83,27 +106,41 @@ function History() {
                   {interview.status === "completed" ? `${interview.overallScore}/10` : "In progress"}
                 </span>
 
+                {interview.status !== "completed" && (
+                  <Link
+                    to={`/interview/session/${interview._id}`}
+                    className="text-indigo-500 hover:text-indigo-700"
+                    title="Resume interview"
+                    aria-label={`Resume ${interview.role} interview`}
+                  >
+                    <Play size={18} aria-hidden="true" />
+                  </Link>
+                )}
+
                 <Link
                   to={`/interview/${interview._id}`}
                   className="text-gray-400 hover:text-indigo-600"
                   title="View details"
+                  aria-label={`View details for ${interview.role} interview`}
                 >
-                  <Eye size={18} />
+                  <Eye size={18} aria-hidden="true" />
                 </Link>
 
                 <button
+                  type="button"
                   onClick={() => handleDelete(interview._id)}
                   className="text-gray-400 hover:text-red-500"
                   title="Delete"
+                  aria-label={`Delete ${interview.role} interview`}
                 >
-                  <Trash2 size={18} />
+                  <Trash2 size={18} aria-hidden="true" />
                 </button>
               </div>
             </div>
           ))}
         </div>
       )}
-    </div>
+    </main>
   );
 }
 

@@ -71,6 +71,9 @@ function makeQueryWrapper(executor) {
     select() {
       return wrapper;
     },
+    lean() {
+      return wrapper;
+    },
     sort(spec) {
       sortSpec = spec;
       return wrapper;
@@ -230,7 +233,7 @@ async function requestJson(baseUrl, method, path, { token, body, origin } = {}) 
   });
 
   const text = await res.text();
-  let json = null;
+  let json;
   try {
     json = JSON.parse(text);
   } catch {
@@ -253,7 +256,7 @@ test("AI Interview Trainer demo security, session isolation, zero OpenAI, quotas
     password: demoHash,
   });
 
-  const regularUser = await User.create({
+  await User.create({
     name: "Regular User",
     email: "regular@example.com",
     password: userHash,
@@ -846,4 +849,54 @@ test("Rate limiter memory is bounded and Render trust proxy ignores spoofed X-Fo
   assert.equal(await sendWithSpoofedPrefix("203.0.113.1"), 401);
   assert.equal(await sendWithSpoofedPrefix("203.0.113.2"), 401);
   assert.equal(await sendWithSpoofedPrefix("203.0.113.3"), 429);
+});
+
+test("Refreshing an active interview recovers its feedback and next question", async (t) => {
+  const stores = installInMemoryModels();
+  const user = await User.create({
+    name: "Recovery User",
+    email: "recovery@example.com",
+    password: "unused-test-hash",
+  });
+  const interview = await Interview.create({
+    user: user._id,
+    role: "Backend Developer",
+    experienceLevel: "Mid",
+    interviewType: "Technical",
+    totalQuestions: 2,
+    status: "in-progress",
+  });
+  const firstQuestion = await Question.create({
+    interview: interview._id,
+    text: "How do you make a write endpoint idempotent?",
+    order: 1,
+  });
+  await Answer.create({
+    interview: interview._id,
+    question: firstQuestion._id,
+    text: "I use an idempotency key and persist the result for safe retries.",
+  });
+
+  setOpenAIClientForTests(null);
+  t.after(() => setOpenAIClientForTests(undefined));
+
+  const app = createApp();
+  const srv = await startServer(app);
+  t.after(async () => srv.close());
+
+  const token = jwt.sign({ id: String(user._id) }, process.env.JWT_SECRET, { expiresIn: "1h" });
+  const restored = await requestJson(
+    srv.baseUrl,
+    "GET",
+    `/api/interview/${interview._id}/session`,
+    { token }
+  );
+
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.answeredCount, 1);
+  assert.equal(restored.body.currentQuestion.order, 2);
+  assert.equal(restored.body.isSimulated, true);
+  assert.ok(restored.body.details[0].feedback);
+  assert.equal(stores.Feedback.length, 1);
+  assert.equal(stores.Question.length, 2);
 });

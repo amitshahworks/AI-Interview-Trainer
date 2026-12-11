@@ -1,19 +1,10 @@
-// services/api.js
-// A single axios instance so we don't repeat the base URL everywhere.
-
 import axios from "axios";
 
-console.log("API URL:", import.meta.env.VITE_API_URL);
-
 const api = axios.create({
-  // Reads from client/.env (VITE_API_URL). Falls back to port 5000
-  // in case the .env file is missing. Update this if your server
-  // runs on a different port (e.g. if 5000 is taken by AirPlay on Mac).
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
+  baseURL: import.meta.env.VITE_API_URL || "http://localhost:5001/api",
+  timeout: 15000,
 });
 
-// Before every request, attach the JWT token (if we have one) so
-// protected routes work automatically once the user is logged in.
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
@@ -21,5 +12,31 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const requestUrl = String(error?.config?.url || "");
+    const isAuthAttempt =
+      requestUrl.includes("/auth/login") ||
+      requestUrl.includes("/auth/register") ||
+      requestUrl.includes("/auth/demo");
+
+    if (status === 401 && !isAuthAttempt) {
+      localStorage.removeItem("user");
+      localStorage.removeItem("token");
+      window.dispatchEvent(
+        new CustomEvent("auth:expired", {
+          detail: {
+            message: error?.response?.data?.message || "Your session expired. Please log in again.",
+          },
+        })
+      );
+    }
+
+    return Promise.reject(error);
+  }
+);
 
 export default api;

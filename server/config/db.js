@@ -1,19 +1,35 @@
-// config/db.js
-// This file just handles connecting to our MongoDB database.
-// Keeping it separate from server.js makes server.js easier to read.
+/**
+ * Database connection and disconnection helpers.
+ */
 
 const mongoose = require("mongoose");
 
+/**
+ * Connects to MongoDB using process.env.MONGO_URI.
+ *
+ * @returns {Promise<typeof mongoose>} Connected Mongoose instance.
+ */
 const connectDB = async () => {
-  try {
-    // mongoose.connect returns a promise, so we await it
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("MongoDB connected successfully");
-  } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
-    // If the DB doesn't connect, there's no point running the server
-    process.exit(1);
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is required to connect to MongoDB.");
+  }
+
+  const conn = await mongoose.connect(process.env.MONGO_URI);
+  console.log("MongoDB connected successfully");
+  return conn;
+};
+
+/**
+ * Disconnects gracefully from MongoDB.
+ *
+ * @returns {Promise<void>}
+ */
+const disconnectDB = async () => {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
   }
 };
 
 module.exports = connectDB;
+module.exports.connectDB = connectDB;
+module.exports.disconnectDB = disconnectDB;

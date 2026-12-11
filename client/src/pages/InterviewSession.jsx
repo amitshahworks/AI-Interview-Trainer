@@ -1,10 +1,6 @@
-// pages/InterviewSession.jsx
-// This is where the actual interview happens: AI asks a question,
-// the user answers (typed or spoken), we show feedback, then move on.
-
-import { useState, useEffect } from "react";
-import { useParams, useLocation, useNavigate } from "react-router-dom";
-import { Mic, Square, Timer } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { Mic, Square, Timer, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -14,33 +10,111 @@ import useSpeechToText from "../hooks/useSpeechToText";
 
 function InterviewSession() {
   const { id: interviewId } = useParams();
-  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const isDemoUser = Boolean(user?.isDemo);
 
-  // the setup page passes the first question via navigation state
-  const [question, setQuestion] = useState(location.state?.question || null);
-  const totalQuestions = location.state?.totalQuestions || 5;
-  const isSimulated = Boolean(location.state?.isSimulated || user?.isDemo);
+  const [question, setQuestion] = useState(null);
+  const [totalQuestions, setTotalQuestions] = useState(5);
+  const [isSimulated, setIsSimulated] = useState(
+    Boolean(user?.isDemo)
+  );
+  const [loadingSession, setLoadingSession] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
   const [answerText, setAnswerText] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const [pendingNext, setPendingNext] = useState(null);
+  const [pendingCompletion, setPendingCompletion] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [secondsElapsed, setSecondsElapsed] = useState(0);
 
-  const { isSupported, isListening, transcript, startListening, stopListening, resetTranscript } =
-    useSpeechToText();
+  const advanceTimerRef = useRef(null);
+  const lastSegmentIdRef = useRef(0);
 
-  // simple timer that counts up for the whole session
+  const {
+    isSupported,
+    isListening,
+    lastSegment,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useSpeechToText();
+
+  const loadSessionFromServer = useCallback(async () => {
+    try {
+      const res = await api.get(`/interview/${interviewId}/session`);
+      const data = res.data;
+
+      if (data.interview?.status === "completed") {
+        navigate(`/interview/summary/${interviewId}`, {
+          replace: true,
+          state: {
+            summary: {
+              overallScore: data.interview.overallScore,
+              strengths: data.interview.strengths || [],
+              weaknesses: data.interview.weaknesses || [],
+              topicsToLearn: data.interview.topicsToLearn || [],
+              nextSteps: data.interview.nextSteps || [],
+              isSimulated: Boolean(data.interview.isSimulated || data.isSimulated),
+            },
+          },
+        });
+        return;
+      }
+
+      setTotalQuestions(data.totalQuestions || 5);
+      setIsSimulated(Boolean(data.isSimulated || isDemoUser));
+      setQuestion(data.currentQuestion || null);
+
+      if (!data.currentQuestion) {
+        setLoadError({ status: 404, message: "No active question found for this interview." });
+      }
+    } catch (error) {
+      const status = error.response?.status || 500;
+      const message =
+        error.response?.data?.message || "Could not load your interview session.";
+      setLoadError({ status, message });
+    } finally {
+      setLoadingSession(false);
+    }
+  }, [interviewId, isDemoUser, navigate]);
+
+  const retrySessionLoad = () => {
+    setLoadError(null);
+    setLoadingSession(true);
+    loadSessionFromServer();
+  };
+
+  useEffect(() => {
+    // The server is authoritative on entry and refresh so stale router state cannot replay a question.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadSessionFromServer();
+  }, [loadSessionFromServer]);
+
   useEffect(() => {
     const interval = setInterval(() => setSecondsElapsed((s) => s + 1), 1000);
     return () => clearInterval(interval);
   }, []);
 
-  // whenever speech-to-text produces a transcript, drop it into the textbox
   useEffect(() => {
-    if (transcript) setAnswerText(transcript);
-  }, [transcript]);
+    return () => {
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Append newly dictated speech chunks without overwriting manual edits.
+  useEffect(() => {
+    if (lastSegment && lastSegment.id !== lastSegmentIdRef.current) {
+      lastSegmentIdRef.current = lastSegment.id;
+      setAnswerText((prev) => {
+        const trimmed = prev.trimEnd();
+        return trimmed ? `${trimmed} ${lastSegment.text}` : lastSegment.text;
+      });
+    }
+  }, [lastSegment]);
 
   const formatTime = (totalSeconds) => {
     const m = Math.floor(totalSeconds / 60);
@@ -48,10 +122,37 @@ function InterviewSession() {
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
+  const advanceStep = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+
+    if (pendingCompletion) {
+      navigate(`/interview/summary/${interviewId}`, {
+        replace: true,
+        state: { summary: pendingCompletion },
+      });
+      return;
+    }
+
+    if (pendingNext) {
+      setQuestion(pendingNext);
+      setPendingNext(null);
+      setAnswerText("");
+      setFeedback(null);
+      resetTranscript();
+    }
+  }, [interviewId, navigate, pendingCompletion, pendingNext, resetTranscript]);
+
   const handleSubmitAnswer = async () => {
     if (!answerText.trim()) {
       toast.error("Please type or speak an answer first");
       return;
+    }
+
+    if (isListening) {
+      stopListening();
     }
 
     setSubmitting(true);
@@ -63,104 +164,190 @@ function InterviewSession() {
       });
 
       setFeedback(res.data.feedback);
+      setIsSimulated((previous) => previous || Boolean(res.data.isSimulated));
 
       if (res.data.completed) {
-        // small delay so the user can see their last feedback before redirecting
-        setTimeout(() => {
-          navigate(`/interview/summary/${interviewId}`, { state: { summary: res.data.summary } });
-        }, 1800);
+        setPendingCompletion(res.data.summary);
+        advanceTimerRef.current = setTimeout(() => {
+          navigate(`/interview/summary/${interviewId}`, {
+            replace: true,
+            state: { summary: res.data.summary },
+          });
+        }, 4000);
       } else {
-        // wait a moment, then move to the next question
-        setTimeout(() => {
-          setQuestion(res.data.nextQuestion);
-          setAnswerText("");
-          setFeedback(null);
-          resetTranscript();
-        }, 1800);
+        setPendingNext(res.data.nextQuestion);
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || "Could not submit your answer. Please try again.");
+      const status = error.response?.status;
+      if (status === 409 || status === 400) {
+        toast.error(error.response?.data?.message || "Syncing latest question state...");
+        await loadSessionFromServer();
+      } else {
+        toast.error(
+          error.response?.data?.message || "Could not submit your answer. Please try again."
+        );
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (loadingSession) {
+    return <Loader text="Restoring interview session..." />;
+  }
+
+  if (loadError) {
+    return (
+      <main className="max-w-lg mx-auto px-4 py-14 text-center">
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+          <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
+            {loadError.status === 403
+              ? "Access Restricted"
+              : loadError.status === 404
+                ? "Interview Not Found"
+                : "Unable to Load Session"}
+          </h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">{loadError.message}</p>
+          <div className="flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={retrySessionLoad}
+              className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              Retry
+            </button>
+            <Link
+              to="/history"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Go to History
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   if (!question) {
     return <Loader text="Loading question..." />;
   }
 
+  const showingSimulated = Boolean(feedback?.isSimulated || isSimulated);
+
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <main className="max-w-2xl mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-4 text-sm text-gray-500 dark:text-gray-400">
         <ProgressBar current={question.order} total={totalQuestions} />
-        <div className="flex items-center gap-1 ml-4 whitespace-nowrap">
-          <Timer size={16} /> {formatTime(secondsElapsed)}
+        <div className="flex items-center gap-1 ml-4 whitespace-nowrap" aria-label="Elapsed time">
+          <Timer size={16} aria-hidden="true" /> {formatTime(secondsElapsed)}
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-4">
+      <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-4">
         <div className="flex items-center justify-between gap-2 mb-2">
           <p className="text-xs text-indigo-500 font-medium">
             {isSimulated ? "Simulated Interviewer" : "AI Interviewer"}
           </p>
           {isSimulated && (
             <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-              Simulated Demo Mode
+              Simulated Mode
             </span>
           )}
         </div>
-        <p className="text-gray-800 dark:text-gray-100 text-lg">{question.text}</p>
-      </div>
+        <h1 className="text-gray-800 dark:text-gray-100 text-lg font-medium">{question.text}</h1>
+      </section>
 
       {feedback ? (
-        // show feedback briefly before auto-advancing
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 animate-pulse">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <p className="text-sm font-medium text-indigo-600">
-              {feedback.isSimulated || isSimulated
-                ? "Simulated Demo Feedback"
-                : "Feedback on that answer"}
-            </p>
+        <section
+          aria-live="polite"
+          className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6"
+        >
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h2 className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
+              {showingSimulated
+                ? "Simulated Feedback (Heuristic Estimate)"
+                : "Evaluation Feedback"}
+            </h2>
+            <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+              {feedback.score}/10
+            </span>
           </div>
-          <div className="grid grid-cols-2 gap-2 text-sm text-gray-600 dark:text-gray-300 mb-2">
+
+          {showingSimulated && (
+            <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2 mb-3">
+              Simulated estimate based on written response length and structure — not live AI technical grading or vocal analysis.
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600 dark:text-gray-300 mb-4">
             <p>Communication: {feedback.communication}/10</p>
-            <p>Confidence: {feedback.confidence}/10</p>
+            <p>Expression Confidence (Text-based): {feedback.confidence}/10</p>
             <p>Technical Accuracy: {feedback.technicalAccuracy}/10</p>
             <p>Grammar: {feedback.grammar}/10</p>
           </div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Score: <span className="font-semibold">{feedback.score}/10</span>
-          </p>
-        </div>
+
+          {Array.isArray(feedback.tips) && feedback.tips.length > 0 && (
+            <div className="mb-4 border-t border-gray-100 dark:border-gray-700 pt-3">
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+                Improvement Tips
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                {feedback.tips.map((tip, index) => (
+                  <li key={index}>{tip}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={advanceStep}
+              className="inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition"
+            >
+              {pendingCompletion ? "View Final Summary" : "Next Question"}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+          <label htmlFor="interview-answer" className="sr-only">
+            Your answer
+          </label>
           <textarea
+            id="interview-answer"
             value={answerText}
             onChange={(e) => setAnswerText(e.target.value)}
             rows={5}
+            maxLength={4000}
             placeholder="Type your answer here..."
             className="w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
           />
 
-          <div className="flex items-center justify-between mt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
             {isSupported ? (
               <button
                 type="button"
                 onClick={isListening ? stopListening : startListening}
+                aria-label={isListening ? "Stop voice input" : "Speak answer"}
                 className={`flex items-center gap-2 text-sm px-3 py-1.5 rounded-lg border ${
                   isListening
                     ? "border-red-300 text-red-500"
                     : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
                 }`}
               >
-                {isListening ? <Square size={14} /> : <Mic size={14} />}
+                {isListening ? <Square size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}
                 {isListening ? "Stop" : "Speak Answer"}
               </button>
             ) : (
-              <span className="text-xs text-gray-400">Voice input not supported in this browser</span>
+              <span className="text-xs text-gray-400">
+                Voice input not supported in this browser
+              </span>
             )}
 
             <button
+              type="button"
               onClick={handleSubmitAnswer}
               disabled={submitting}
               className="bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition disabled:opacity-50"
@@ -168,9 +355,9 @@ function InterviewSession() {
               {submitting ? "Evaluating..." : "Submit Answer"}
             </button>
           </div>
-        </div>
+        </section>
       )}
-    </div>
+    </main>
   );
 }
 

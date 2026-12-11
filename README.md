@@ -41,15 +41,16 @@ server/
   utils/          -> AI helper + fallback question bank
 ```
 
-## Environment Variables (server/.env)
+## Setup
+
+Use a local MongoDB instance and copy the example files before starting:
+
 ```
-PORT=5000
-MONGO_URI=mongodb://localhost:27017/ai-interview-trainer
-JWT_SECRET=replace_this_with_a_long_random_secret
-OPENAI_API_KEY=your_openai_api_key_here   # optional - app works without it using fallback logic
+cp server/.env.example server/.env
+cp client/.env.example client/.env
 ```
 
-## Setup
+Set `JWT_SECRET` in `server/.env` to a private random value of at least 32 characters. Keep `OPENAI_API_KEY` empty to stay within the strict ₹0 budget; the app uses local simulated question and feedback logic without making AI API calls. Do not put secrets in `client/.env`.
 
 ### Backend
 ```
@@ -57,6 +58,7 @@ cd server
 npm install
 npm run dev
 ```
+The backend listens on `http://localhost:5001`.
 
 ### Frontend
 ```
@@ -65,18 +67,33 @@ npm install
 npm run dev
 ```
 
-Visit `http://localhost:5173`, register an account, and start your first mock interview.
+Visit `http://localhost:5173`, register a local account, and start a simulated practice interview.
+
+### Local checks
+Run the checks from each package directory:
+
+```
+npm run lint
+npm test
+npm run build   # client only
+npm audit
+```
+
+The backend integration tests use in-memory model doubles and do not require a MongoDB service or external AI credentials. GitHub Actions runs lint, tests, builds, and dependency audits on pushes and pull requests; it does not deploy.
 
 ## API Routes
 ```
 POST   /api/auth/register
 POST   /api/auth/login
+POST   /api/auth/demo
+GET    /api/auth/config
 GET    /api/user/profile
 PUT    /api/user/profile
 
 POST   /api/interview/start
 POST   /api/interview/answer
 GET    /api/interview/history
+GET    /api/interview/:id/session
 GET    /api/interview/:id
 DELETE /api/interview/:id
 

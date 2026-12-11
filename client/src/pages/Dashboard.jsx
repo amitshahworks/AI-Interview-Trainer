@@ -39,7 +39,7 @@ function Dashboard() {
     return (
       <div className="max-w-md mx-auto px-4 py-16 text-center">
         <p className="text-gray-600 dark:text-gray-300 font-medium mb-2">
-          Couldn't load your dashboard
+          Couldn&apos;t load your dashboard
         </p>
         <p className="text-sm text-gray-400">
           Make sure the backend server is running and reachable, then refresh this page.
@@ -54,7 +54,7 @@ function Dashboard() {
         Welcome back, {user?.name?.split(" ")[0]} 👋
       </h1>
       <p className="text-gray-500 dark:text-gray-400 mb-6">
-        Here's how your interview practice is going.
+        Here&apos;s how your interview practice is going.
       </p>
 
       {/* stat tiles */}
