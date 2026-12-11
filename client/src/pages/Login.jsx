@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import api from "../services/api";
@@ -13,6 +13,7 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [allowRegistration, setAllowRegistration] = useState(false);
+  const demoLoginStarted = useRef(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -60,7 +61,7 @@ function Login() {
     }
   };
 
-  const handleDemoLogin = async () => {
+  const handleDemoLogin = useCallback(async () => {
     try {
       setDemoLoading(true);
       const response = await api.post("/auth/demo");
@@ -75,7 +76,13 @@ function Login() {
     } finally {
       setDemoLoading(false);
     }
-  };
+  }, [login, navigate]);
+
+  useEffect(() => {
+    if (!isDemoMode || demoLoginStarted.current) return;
+    demoLoginStarted.current = true;
+    void handleDemoLogin();
+  }, [handleDemoLogin, isDemoMode]);
 
   const isBusy = loading || demoLoading;
 

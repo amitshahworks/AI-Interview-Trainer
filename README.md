@@ -19,6 +19,8 @@ A React, Express, and MongoDB app for practicing role-based interviews. It suppo
 - Responsive light/dark interface with keyboard-visible focus states
 - Public demo stays simulated and cannot upload personal resume/JD context
 
+The portfolio demo URL `/login?demo=true` starts a fresh, isolated demo session automatically.
+
 ## Tech stack
 
 - **Frontend:** React, Vite, React Router, Tailwind CSS, Axios, Vitest
