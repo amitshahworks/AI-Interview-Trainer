@@ -205,6 +205,106 @@ function installInMemoryModels() {
     isSimulated: false,
     expiresAt: null,
   });
+  Interview.aggregate = async (pipeline) => {
+    const match = pipeline[0].$match;
+    const matched = stores.Interview.filter((interview) => matchesQuery(interview, match));
+    const completed = matched.filter((interview) => interview.status === "completed");
+    const scored = completed.filter(
+      (interview) =>
+        interview.interviewType !== "Coding" &&
+        interview.overallScore !== null &&
+        interview.overallScore !== undefined &&
+        Number.isFinite(Number(interview.overallScore))
+    );
+    const average = (items) =>
+      items.length
+        ? items.reduce((sum, item) => sum + Number(item.overallScore), 0) / items.length
+        : null;
+    const groupAverage = (items, field) => {
+      const values = items
+        .map((item) => item.competencyBreakdown?.[field])
+        .filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value)))
+        .map(Number);
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    };
+    const grouped = (items, field) => {
+      const groups = new Map();
+      for (const item of items) {
+        const key = item[field] || "Unspecified";
+        const group = groups.get(key) || [];
+        group.push(item);
+        groups.set(key, group);
+      }
+      return [...groups.entries()].map(([key, group]) => ({
+        _id: key,
+        count: group.length,
+        averageScore: average(group),
+        aiEvaluated: group.filter((item) => item.evaluationMode === "ai").length,
+        mixedEvaluated: group.filter((item) => item.evaluationMode === "mixed").length,
+      })).sort((a, b) => b.averageScore - a.averageScore);
+    };
+    const trend = scored
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+      .slice(-100)
+      .map((item) => ({
+        date: item.createdAt,
+        score: item.overallScore,
+        role: item.role,
+        interviewType: item.interviewType,
+        evaluationMode: item.evaluationMode || "heuristic",
+        isSimulated: item.isSimulated ?? true,
+      }));
+    const priorities = new Map();
+    for (const interview of completed.filter((item) => item.interviewType !== "Coding")) {
+      const values = [
+        ...(interview.learningPriorities || []),
+        ...(interview.topicsToLearn || []),
+        ...(interview.weaknesses || []),
+      ];
+      for (const value of new Set(values)) {
+        priorities.set(value, (priorities.get(value) || 0) + 1);
+      }
+    }
+    const practice = new Map();
+    for (const interview of completed) {
+      const key = new Date(interview.createdAt).toISOString().slice(0, 10);
+      practice.set(key, (practice.get(key) || 0) + 1);
+    }
+    const recentActivity = [...matched]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 8);
+
+    return [{
+      counts: matched.length ? [{ total: matched.length, completed: completed.length }] : [],
+      scoreStats: scored.length ? [{
+        count: scored.length,
+        average: average(scored),
+        best: Math.max(...scored.map((item) => Number(item.overallScore))),
+      }] : [],
+      trend,
+      competencies: scored.length ? [{
+        technicalAccuracy: groupAverage(scored, "technicalAccuracy"),
+        communicationClarity: groupAverage(scored, "communicationClarity"),
+        problemSolving: groupAverage(scored, "problemSolving"),
+        answerRelevance: groupAverage(scored, "answerRelevance"),
+        completeness: groupAverage(scored, "completeness"),
+        grammarPresentation: groupAverage(scored, "grammarPresentation"),
+      }] : [],
+      byType: grouped(scored, "interviewType"),
+      byDifficulty: grouped(scored, "difficulty"),
+      evaluationModes: [...new Set(scored.map((item) => item.evaluationMode || "heuristic"))]
+        .map((mode) => ({ _id: mode, count: scored.filter((item) => (item.evaluationMode || "heuristic") === mode).length })),
+      priorities: [...priorities.entries()]
+        .map(([_id, sessions]) => ({ _id, sessions }))
+        .sort((a, b) => b.sessions - a.sessions)
+        .slice(0, 5),
+      practiceDays: [...practice.entries()]
+        .map(([_id, sessions]) => ({ _id, sessions }))
+        .sort((a, b) => b._id.localeCompare(a._id))
+        .slice(0, 365),
+      recentActivity,
+    }];
+  };
   wireModel(Question, "Question", { expiresAt: null });
   wireModel(Answer, "Answer", { expiresAt: null });
   wireModel(Feedback, "Feedback", { tips: [], isSimulated: false, expiresAt: null });
@@ -419,6 +519,8 @@ test("AI Interview Trainer demo security, session isolation, zero OpenAI, quotas
     token: legacyDemoToken,
   });
   assert.equal(legacyRes.status, 401);
+  const unauthenticatedCoach = await requestJson(srv.baseUrl, "GET", "/api/career-coach");
+  assert.equal(unauthenticatedCoach.status, 401);
 
   // 4. Profile/password takeover blocked for demo user, allowed for normal user
   const demoProfileEdit = await requestJson(srv.baseUrl, "PUT", "/api/user/profile", {

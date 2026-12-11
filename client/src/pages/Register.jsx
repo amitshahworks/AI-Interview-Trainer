@@ -65,7 +65,7 @@ function Register() {
   if (!allowRegistration) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 px-4 dark:from-gray-950 dark:to-gray-900">
-        <section className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-md dark:border dark:border-gray-800 dark:bg-gray-900">
+        <section className="surface-card w-full max-w-sm p-8 text-center">
           <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
             Registration Disabled
           </h1>
@@ -74,7 +74,7 @@ function Register() {
           </p>
           <Link
             to="/login"
-            className="mt-5 inline-block w-full rounded-lg bg-gradient-to-r from-indigo-500 to-blue-500 py-2.5 text-sm font-medium text-white hover:opacity-90"
+            className="button-primary mt-5 w-full"
           >
             Back to Login
           </Link>
@@ -84,10 +84,10 @@ function Register() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-10 dark:from-gray-950 dark:to-gray-900">
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-2xl border border-white/70 bg-white p-8 shadow-xl shadow-indigo-100/60 dark:border-gray-800 dark:bg-gray-900 dark:shadow-none"
+        className="surface-card w-full max-w-md p-8 sm:p-9"
       >
         <h1 className="mb-1 text-2xl font-semibold text-indigo-600 dark:text-indigo-400">
           Create an account
@@ -109,7 +109,7 @@ function Register() {
           minLength={2}
           maxLength={80}
           disabled={loading}
-          className="mt-1 mb-4 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          className="field-control mt-1 mb-4"
           placeholder="Amit Shah"
         />
 
@@ -124,7 +124,7 @@ function Register() {
           onChange={(e) => setEmail(e.target.value)}
           required
           disabled={loading}
-          className="mt-1 mb-4 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          className="field-control mt-1 mb-4"
           placeholder="you@example.com"
         />
 
@@ -140,7 +140,7 @@ function Register() {
           required
           minLength={8}
           disabled={loading}
-          className="mt-1 mb-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          className="field-control mt-1 mb-1"
           placeholder="••••••••"
         />
         <p className="mb-6 text-xs text-gray-400">
@@ -150,7 +150,7 @@ function Register() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-gradient-to-r from-indigo-500 to-blue-500 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+          className="button-primary w-full disabled:opacity-50"
         >
           {loading ? "Creating account..." : "Sign Up"}
         </button>

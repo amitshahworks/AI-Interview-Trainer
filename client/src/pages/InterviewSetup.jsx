@@ -144,15 +144,15 @@ function InterviewSetup() {
   };
 
   return (
-    <main className="max-w-3xl mx-auto px-4 py-8">
+    <main className="page-shell max-w-3xl">
       <form
         onSubmit={(event) => {
           event.preventDefault();
           handleStart();
         }}
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 sm:p-8"
+        className="surface-card p-6 sm:p-8"
       >
-        <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-1">
+        <h1 className="mb-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
           Set up your mock interview
         </h1>
         <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">

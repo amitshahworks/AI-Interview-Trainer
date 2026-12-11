@@ -34,6 +34,7 @@ const {
   sanitizeResumeContext,
   sanitizeJobDescriptionContext,
 } = require("../services/contextExtractor");
+const { parseInterviewFilters } = require("../utils/interviewFilters");
 
 const activeLocks = new Map();
 const MAX_CODING_SOURCE_LENGTH = 12000;
@@ -1052,10 +1053,14 @@ const submitAnswer = async (req, res) => {
 // GET /api/interview/history
 const getHistory = async (req, res) => {
   try {
-    const scopeFilter = buildInterviewScopeFilter(req);
+    const parsedFilters = parseInterviewFilters(req.query);
+    if (parsedFilters.error) {
+      return res.status(400).json({ success: false, message: parsedFilters.error });
+    }
+    const scopeFilter = { ...buildInterviewScopeFilter(req), ...parsedFilters.filters };
     const interviews = await Interview.find(scopeFilter)
       .select(
-        "role experienceLevel interviewType interactionMode difficulty totalQuestions personalizationMode status overallScore isSimulated aiProvider evaluationMode providersUsed createdAt"
+        "role experienceLevel interviewType interactionMode difficulty totalQuestions personalizationMode status overallScore strongestSkills learningPriorities competencyBreakdown isSimulated aiProvider evaluationMode providersUsed createdAt"
       )
       .sort({ createdAt: -1 })
       .lean();

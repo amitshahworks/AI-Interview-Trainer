@@ -13,7 +13,10 @@ A React, Express, and MongoDB app for practicing role-based interviews. It suppo
 - Structured evaluation of written answers, including STAR components for Behavioral/Mixed interviews
 - Optional browser-native voice narration and explicitly started speech-to-text dictation
 - Coding practice with a JavaScript editor, original problems, and bounded visible test cases
-- Interview history, Q&A breakdown, summary, and printable certificate
+- Persisted interview analytics with date/type filters, competency trends, evaluation-source disclosure, and side-by-side history comparison
+- A deterministic-by-default Career Coach with saved seven-day tasks, a thirty-day roadmap, and role-focused practice recommendations
+- Interview history, Q&A breakdown, summary, printable certificate, and browser-generated PDF reports
+- Responsive light/dark interface with keyboard-visible focus states
 - Public demo stays simulated and cannot upload personal resume/JD context
 
 ## Tech stack
@@ -91,9 +94,13 @@ Only minimal reviewed fields are retained on that interview record: recognized s
 
 The public demo never calls live providers and cannot process uploaded/pasted resume or job-description context. AI provider credentials and model errors are never returned to the browser or written to request logs.
 
+The Career Coach builds local recommendations from saved interview feedback by default. An optional enhanced plan requires an explicitly configured AI provider and a separate user confirmation; public demo sessions are denied that route. Only a bounded summary of persisted scores and topic labels is sent, not raw answers or resume files. Provider usage can incur charges, so only enable it when the configured account's free access is confirmed. No live AI calls are needed for local development.
+
 ## Evaluation limitations
 
 AI evaluations assess the submitted written answer. Local simulation estimates written response length/structure only. Neither mode measures vocal confidence, predicts hiring outcomes, or determines real-world job fit. Resume/JD alignment is a simple overlap of extracted skill labels, not a hiring probability.
+
+Dashboard averages, comparisons, and coaching skill gaps exclude coding practice, whose browser-visible results are user-modifiable and not authoritative. Analytics label AI-generated and heuristic/simulated evaluations separately. Downloadable interview reports use the browser's print dialog; choose “Save as PDF”. Reports contain the selected interview's configuration, Q&A, persisted feedback, and provider/simulation disclosure, but not stored resume context.
 
 ## Voice interview and coding practice
 
@@ -121,7 +128,15 @@ GET    /api/interview/:id
 DELETE /api/interview/:id
 
 GET    /api/dashboard
+GET    /api/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&type=Technical
+
+GET    /api/career-coach
+POST   /api/career-coach/refresh
+POST   /api/career-coach/enhance          # explicit opt-in; disabled for demo sessions
+PUT    /api/career-coach/tasks/:taskId
 ```
+
+Interview history accepts the same optional `from`, `to`, and `type` filters. Select two completed, scored non-coding sessions to compare their recorded scores, evaluation source, strengths, and learning priorities.
 
 ## Quality checks
 

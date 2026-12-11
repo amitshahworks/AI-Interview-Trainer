@@ -80,14 +80,14 @@ function Login() {
   const isBusy = loading || demoLoading;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-10 dark:from-gray-950 dark:to-gray-900">
-      <section className="w-full max-w-sm rounded-2xl border border-white/70 bg-white p-8 shadow-xl shadow-indigo-100/60 dark:border-gray-800 dark:bg-gray-900 dark:shadow-none">
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
+      <section className="surface-card w-full max-w-md p-8 sm:p-9">
         <header className="mb-6">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-indigo-500">
-            AI Interview Trainer
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300">
+            InterviewLab
           </p>
 
-          <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
             Welcome back
           </h1>
 
@@ -133,7 +133,7 @@ function Login() {
               onChange={(event) => setEmail(event.target.value)}
               required
               disabled={isBusy}
-              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:focus:border-indigo-500 dark:focus:ring-indigo-950"
+              className="field-control mt-1 disabled:cursor-not-allowed disabled:opacity-60"
               placeholder="you@example.com"
             />
           </div>
@@ -155,7 +155,7 @@ function Login() {
               onChange={(event) => setPassword(event.target.value)}
               required
               disabled={isBusy}
-              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:focus:border-indigo-500 dark:focus:ring-indigo-950"
+              className="field-control mt-1 disabled:cursor-not-allowed disabled:opacity-60"
               placeholder="Enter your password"
             />
           </div>
@@ -163,7 +163,7 @@ function Login() {
           <button
             type="submit"
             disabled={isBusy}
-            className="w-full rounded-lg bg-gradient-to-r from-indigo-500 to-blue-500 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-gray-900"
+            className="button-primary w-full disabled:cursor-not-allowed"
           >
             {loading ? "Logging in..." : "Log In"}
           </button>
@@ -174,7 +174,7 @@ function Login() {
             type="button"
             onClick={handleDemoLogin}
             disabled={isBusy}
-            className="mt-3 w-full rounded-lg border border-gray-200 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="button-secondary mt-3 w-full text-xs disabled:opacity-50"
           >
             {demoLoading ? "Starting Demo Session..." : "Try Demo Account (Simulated Mode)"}
           </button>

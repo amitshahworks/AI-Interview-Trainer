@@ -5,6 +5,7 @@ const { validateEnv } = require("./config/env");
 const createAuthRoutes = require("./routes/authRoutes");
 const createInterviewRoutes = require("./routes/interviewRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
+const careerCoachRoutes = require("./routes/careerCoachRoutes");
 const userRoutes = require("./routes/userRoutes");
 const { createRateLimiter } = require("./middleware/rateLimit");
 const {
@@ -120,6 +121,7 @@ const createApp = (options = {}) => {
     })
   );
   app.use("/api/dashboard", jsonStandardLimit, rejectUnsafeInput, dashboardRoutes);
+  app.use("/api/career-coach", jsonStandardLimit, rejectUnsafeInput, careerCoachRoutes);
   app.use("/api/user", userRoutes);
 
   app.use("/api", apiNotFoundHandler);

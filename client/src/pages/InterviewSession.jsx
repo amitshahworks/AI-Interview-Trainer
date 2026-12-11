@@ -262,8 +262,8 @@ function InterviewSession() {
 
   if (loadError) {
     return (
-      <main className="max-w-lg mx-auto px-4 py-14 text-center">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+      <main className="page-shell max-w-lg text-center">
+        <div className="surface-card p-6">
           <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
             {loadError.status === 403
               ? "Access Restricted"
@@ -323,7 +323,7 @@ function InterviewSession() {
   }
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-8">
+    <main className="page-shell max-w-3xl">
       <div className="flex items-center justify-between mb-4 text-sm text-gray-500 dark:text-gray-400">
         <ProgressBar current={question.order} total={totalQuestions} />
         <div className="flex items-center gap-1 ml-4 whitespace-nowrap" aria-label="Elapsed time">
@@ -331,7 +331,7 @@ function InterviewSession() {
         </div>
       </div>
 
-      <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-4">
+      <section className="surface-card mb-4 p-6">
         <div className="flex items-center justify-between gap-2 mb-2">
           <p className="text-xs text-indigo-500 font-medium">
             {isSimulated ? "Simulated Interviewer" : `${providerLabel} Interviewer`}
@@ -353,7 +353,7 @@ function InterviewSession() {
       {feedback ? (
         <section
           aria-live="polite"
-          className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6"
+          className="surface-card p-6"
         >
           <div className="flex items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
@@ -443,7 +443,7 @@ function InterviewSession() {
             <button
               type="button"
               onClick={advanceStep}
-              className="inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition"
+              className="button-primary"
             >
               {pendingCompletion ? "View Final Summary" : "Next Question"}
               <ArrowRight size={16} aria-hidden="true" />
@@ -451,7 +451,7 @@ function InterviewSession() {
           </div>
         </section>
       ) : (
-        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+        <section className="surface-card p-6">
           <label htmlFor="interview-answer" className="sr-only">
             Your answer
           </label>
@@ -462,7 +462,7 @@ function InterviewSession() {
             rows={5}
             maxLength={4000}
             placeholder="Type your answer here..."
-            className="w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
+            className="field-control min-h-32 resize-y"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
@@ -470,7 +470,7 @@ function InterviewSession() {
               type="button"
               onClick={handleSubmitAnswer}
               disabled={submitting}
-              className="bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition disabled:opacity-50"
+              className="button-primary disabled:opacity-50"
             >
               {submitting ? "Evaluating..." : "Submit Answer"}
             </button>

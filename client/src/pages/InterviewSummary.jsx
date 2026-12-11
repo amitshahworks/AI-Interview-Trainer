@@ -100,8 +100,8 @@ function InterviewSummary() {
 
   if (error || !summary) {
     return (
-      <main className="max-w-md mx-auto px-4 py-14 text-center">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+      <main className="page-shell max-w-md text-center">
+        <div className="surface-card p-6">
           <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
             Summary Unavailable
           </h1>
@@ -120,8 +120,8 @@ function InterviewSummary() {
   }
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-10">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-8 text-center mb-6">
+    <main className="page-shell max-w-3xl">
+      <div className="surface-card mb-6 p-8 text-center">
         <Award className="mx-auto text-indigo-500 mb-2" size={36} aria-hidden="true" />
         <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100">
           {isCodingSummary ? "Coding Practice Complete!" : "Interview Complete!"}
@@ -156,7 +156,7 @@ function InterviewSummary() {
       </div>
 
       {competencyEntries.length > 0 && (
-        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5 mb-6">
+        <section className="surface-card mb-6 p-5">
           <h2 className="font-medium text-gray-700 dark:text-gray-200 mb-4 text-sm">
             AI-evaluated competency breakdown
           </h2>
@@ -192,7 +192,7 @@ function InterviewSummary() {
       )}
 
       <div className="grid sm:grid-cols-2 gap-4 mb-6">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+        <div className="surface-card p-5">
           <h2 className="font-medium text-green-600 mb-2 text-sm">Strengths</h2>
           <ul className="text-sm text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
             {summary.strengths.map((s, i) => (
@@ -201,7 +201,7 @@ function InterviewSummary() {
           </ul>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+        <div className="surface-card p-5">
           <h2 className="font-medium text-amber-600 mb-2 text-sm">Weaknesses</h2>
           <ul className="text-sm text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
             {summary.weaknesses.map((w, i) => (
@@ -210,7 +210,7 @@ function InterviewSummary() {
           </ul>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+        <div className="surface-card p-5">
           <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
             Topics to Learn
           </h2>
@@ -221,7 +221,7 @@ function InterviewSummary() {
           </ul>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+        <div className="surface-card p-5">
           <h2 className="font-medium text-blue-600 dark:text-blue-400 mb-2 text-sm">
             Suggested Next Steps
           </h2>
@@ -236,7 +236,7 @@ function InterviewSummary() {
       {(summary.strongestSkills?.length > 0 || summary.learningPriorities?.length > 0) && (
         <div className="grid sm:grid-cols-2 gap-4 mb-6">
           {summary.strongestSkills?.length > 0 && (
-            <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <section className="surface-card p-5">
               <h2 className="font-medium text-green-600 mb-2 text-sm">Strongest skills</h2>
               <ul className="text-sm text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
                 {summary.strongestSkills.map((item, index) => <li key={index}>{item}</li>)}
@@ -244,7 +244,7 @@ function InterviewSummary() {
             </section>
           )}
           {summary.learningPriorities?.length > 0 && (
-            <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <section className="surface-card p-5">
               <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
                 Personalized learning priorities
               </h2>
@@ -257,7 +257,7 @@ function InterviewSummary() {
       )}
 
       {summary.practiceTopics?.length > 0 && (
-        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5 mb-6">
+        <section className="surface-card mb-6 p-5">
           <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
             Recommended practice topics
           </h2>
@@ -269,7 +269,7 @@ function InterviewSummary() {
 
       {summary.skillAlignment?.matchPercentage !== null &&
         summary.skillAlignment?.matchPercentage !== undefined && (
-          <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5 mb-6">
+          <section className="surface-card mb-6 p-5">
             <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
               Resume and job description alignment
             </h2>
@@ -294,20 +294,20 @@ function InterviewSummary() {
         <button
           type="button"
           onClick={() => navigate("/interview/setup")}
-          className="bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:opacity-90 transition"
+          className="button-primary"
         >
           Start Another Interview
         </button>
         <Link
           to={`/interview/${interviewId}`}
-          className="border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+          className="button-secondary"
         >
-          View Q&amp;A Breakdown
+          View Q&amp;A and PDF report
         </Link>
         <button
           type="button"
           onClick={() => navigate(`/certificate/${interviewId}`, { state: { summary } })}
-          className="border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+          className="button-secondary"
         >
           View Certificate
         </button>

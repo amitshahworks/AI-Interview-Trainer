@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { Printer } from "lucide-react";
 import api from "../services/api";
 import Loader from "../components/Loader";
 
@@ -35,8 +36,8 @@ function InterviewDetail() {
 
   if (error || !data) {
     return (
-      <main className="max-w-md mx-auto px-4 py-14 text-center">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+      <main className="page-shell max-w-md text-center">
+        <div className="surface-card p-6">
           <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
             Interview Unavailable
           </h1>
@@ -57,37 +58,48 @@ function InterviewDetail() {
   const { interview, details } = data;
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-8">
-      <Link to="/history" className="text-sm text-indigo-600 dark:text-indigo-400 mb-4 inline-block hover:underline">
+    <main className="page-shell max-w-3xl">
+      <Link to="/history" className="no-print text-sm text-indigo-600 dark:text-indigo-400 mb-4 inline-block hover:underline">
         ← Back to history
       </Link>
 
-      <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 mb-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100">
-            {interview.role}
-          </h1>
-          {interview.isSimulated && (
-            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-              Simulated Practice Session
-            </span>
+      <section className="surface-card mb-6 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
+                {interview.role}
+              </h1>
+              {interview.isSimulated && (
+                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                  Simulated Practice Session
+                </span>
+              )}
+            </div>
+            <p className="mb-3 mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {interview.interviewType} · {interview.experienceLevel} · {interview.difficulty || "Medium"} ·{" "}
+              {interview.totalQuestions || 5} questions ·{" "}
+              {interview.status === "completed" ? "Completed" : "Started"}{" "}
+              {new Date(interview.status === "completed" ? interview.updatedAt || interview.createdAt : interview.createdAt).toLocaleDateString()}
+            </p>
+            <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+              {interview.interactionMode === "coding"
+                ? "JavaScript coding practice"
+                : interview.interactionMode === "voice"
+                  ? "Voice interview"
+                  : "Text interview"}{" "}
+              · Personalization: {(interview.personalizationMode || "standard").replace("-", " ")}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Provider: {interview.aiProvider || "Local simulation"} · Evaluation: {interview.evaluationMode || "heuristic"}
+            </p>
+          </div>
+          {interview.status === "completed" && (
+            <button type="button" onClick={() => window.print()} className="no-print button-secondary">
+              <Printer size={16} aria-hidden="true" /> Save report as PDF
+            </button>
           )}
         </div>
-        <p className="text-sm text-gray-400 mb-3">
-          {interview.interviewType} • {interview.experienceLevel} • {interview.difficulty || "Medium"} •{" "}
-          {interview.totalQuestions || 5} questions •{" "}
-          {new Date(interview.createdAt).toLocaleDateString()}
-        </p>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          {interview.interactionMode === "coding"
-            ? "JavaScript coding practice"
-            : interview.interactionMode === "voice"
-              ? "Voice interview"
-              : "Text interview"}
-        </p>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          Provider: {interview.aiProvider || "Local simulation"} · Evaluation: {interview.evaluationMode || "heuristic"}
-        </p>
 
         {interview.status === "completed" ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -105,7 +117,7 @@ function InterviewDetail() {
             )}
             <Link
               to={`/certificate/${interview._id}`}
-              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              className="no-print text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
             >
               View Certificate →
             </Link>
@@ -113,7 +125,7 @@ function InterviewDetail() {
         ) : (
           <Link
             to={`/interview/session/${interview._id}`}
-            className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+            className="no-print inline-block rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
           >
             Resume Interview
           </Link>
@@ -123,7 +135,7 @@ function InterviewDetail() {
       {interview.status === "completed" && (
         <section className="grid sm:grid-cols-2 gap-4 mb-6">
           {Object.keys(interview.competencyBreakdown || {}).length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
                 Competency breakdown
               </h2>
@@ -137,7 +149,7 @@ function InterviewDetail() {
             </div>
           )}
           {interview.strengths?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-green-600 mb-2 text-sm">Strengths</h2>
               <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
                 {interview.strengths.map((s, i) => (
@@ -148,7 +160,7 @@ function InterviewDetail() {
           )}
 
           {interview.weaknesses?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-amber-600 mb-2 text-sm">Weaknesses</h2>
               <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
                 {interview.weaknesses.map((w, i) => (
@@ -159,7 +171,7 @@ function InterviewDetail() {
           )}
 
           {interview.topicsToLearn?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
                 Topics to Learn
               </h2>
@@ -172,7 +184,7 @@ function InterviewDetail() {
           )}
 
           {interview.nextSteps?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-blue-600 dark:text-blue-400 mb-2 text-sm">
                 Recommended Next Steps
               </h2>
@@ -184,7 +196,7 @@ function InterviewDetail() {
             </div>
           )}
           {interview.strongestSkills?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-green-600 mb-2 text-sm">Strongest skills</h2>
               <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-1 list-disc list-inside">
                 {interview.strongestSkills.map((item, index) => <li key={index}>{item}</li>)}
@@ -192,7 +204,7 @@ function InterviewDetail() {
             </div>
           )}
           {interview.learningPriorities?.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+            <div className="surface-card p-5">
               <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
                 Learning priorities
               </h2>
@@ -203,7 +215,7 @@ function InterviewDetail() {
           )}
           {interview.skillAlignment?.matchPercentage !== null &&
             interview.skillAlignment?.matchPercentage !== undefined && (
-              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+              <div className="surface-card p-5">
                 <h2 className="font-medium text-indigo-600 dark:text-indigo-400 mb-2 text-sm">
                   Resume and job description skill overlap
                 </h2>
@@ -218,7 +230,7 @@ function InterviewDetail() {
 
       <div className="space-y-4">
         {details.map(({ question, answer, feedback }) => (
-          <article key={question._id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5">
+          <article key={question._id} className="surface-card p-5">
             <p className="text-xs text-indigo-500 font-medium mb-1">
               Question {question.order}
             </p>

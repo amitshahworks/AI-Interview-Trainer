@@ -14,13 +14,14 @@ import InterviewDetail from "./pages/InterviewDetail";
 import Profile from "./pages/Profile";
 import Certificate from "./pages/Certificate";
 import Leaderboard from "./pages/Leaderboard";
+import CareerCoach from "./pages/CareerCoach";
 
 function App() {
   const { user } = useAuth();
   const defaultRoute = user ? "/dashboard" : "/login";
 
   return (
-    <div className="min-h-screen bg-gray-50 transition-colors dark:bg-gray-950">
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       <Navbar />
 
       <Routes>
@@ -86,6 +87,15 @@ function App() {
           element={
             <PrivateRoute>
               <History />
+            </PrivateRoute>
+          }
+        />
+
+        <Route
+          path="/career-coach"
+          element={
+            <PrivateRoute>
+              <CareerCoach />
             </PrivateRoute>
           }
         />

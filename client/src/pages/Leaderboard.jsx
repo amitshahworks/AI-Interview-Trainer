@@ -45,7 +45,7 @@ function Leaderboard() {
   if (loading) return <Loader text="Loading leaderboard..." />;
 
   return (
-    <main className="max-w-md mx-auto px-4 py-10">
+    <main className="page-shell max-w-md">
       <div className="flex items-center justify-between gap-2 mb-2">
         <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100">
           Leaderboard Preview
@@ -59,7 +59,7 @@ function Leaderboard() {
         Other participants shown here are static placeholder entries. An opt-in cross-user leaderboard will be introduced in a later release.
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm divide-y divide-gray-100 dark:divide-gray-700">
+      <div className="surface-card divide-y divide-gray-100 dark:divide-gray-700">
         {board.map((entry, index) => (
           <div key={entry.name} className="flex items-center justify-between px-5 py-3 text-sm">
             <div className="flex items-center gap-3">

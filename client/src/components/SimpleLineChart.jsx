@@ -5,7 +5,7 @@
 function SimpleLineChart({ data }) {
   if (!data || data.length === 0) {
     return (
-      <p className="text-sm text-gray-400 text-center py-10">
+      <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
         Complete an interview to see your progress here.
       </p>
     );
@@ -26,17 +26,22 @@ function SimpleLineChart({ data }) {
     return { x, y, score: point.score };
   });
 
-  const pathD = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+  const pathD = points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-44">
-      {/* horizontal guide line at the halfway score */}
-      <line x1={padding} y1={height / 2} x2={width - padding} y2={height / 2} stroke="#e5e7eb" strokeDasharray="4" />
-
-      <path d={pathD} fill="none" stroke="#4f46e5" strokeWidth="2" />
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="h-44 w-full overflow-visible"
+      role="img"
+      aria-label={`Interview scores over time: ${data.map((point) => `${point.score} out of 10`).join(", ")}`}
+    >
+      <line x1={padding} y1={height / 2} x2={width - padding} y2={height / 2} stroke="currentColor" strokeOpacity="0.14" strokeDasharray="4" />
+      <path d={pathD} fill="none" stroke="#6366f1" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
 
       {points.map((p, i) => (
-        <circle key={i} cx={p.x} cy={p.y} r="4" fill="#4f46e5" />
+        <circle key={i} cx={p.x} cy={p.y} r="4" fill="#6366f1">
+          <title>{`${data[i].role || "Interview"} · ${new Date(data[i].date).toLocaleDateString()} · ${p.score}/10 · ${data[i].evaluationMode === "ai" ? "AI evaluated" : "simulated"}`}</title>
+        </circle>
       ))}
     </svg>
   );

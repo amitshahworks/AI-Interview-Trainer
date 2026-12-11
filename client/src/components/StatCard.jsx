@@ -2,15 +2,16 @@
 // A small reusable card for showing one dashboard stat
 // (e.g. "Total Interviews: 8").
 
-function StatCard({ label, value, icon }) {
+function StatCard({ label, value, icon, detail }) {
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-5 flex items-center gap-4">
-      <div className="bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 p-3 rounded-lg">
+    <div className="surface-card flex items-start gap-4 p-5">
+      <div className="rounded-xl bg-indigo-50 p-3 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
         {icon}
       </div>
-      <div>
-        <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
-        <p className="text-xl font-semibold text-gray-800 dark:text-gray-100">{value}</p>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
+        <p className="mt-1 truncate text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{value}</p>
+        {detail && <p className="mt-1 text-[11px] leading-4 text-slate-500 dark:text-slate-400">{detail}</p>}
       </div>
     </div>
   );

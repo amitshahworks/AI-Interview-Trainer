@@ -87,8 +87,8 @@ function Profile() {
   };
 
   return (
-    <main className="mx-auto max-w-md px-4 py-10">
-      <section className="rounded-xl bg-white p-6 text-center shadow-sm dark:bg-gray-800">
+    <main className="page-shell max-w-md">
+      <section className="surface-card p-6 text-center">
         {isDemoUser && (
           <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left dark:border-amber-900/60 dark:bg-amber-950/30">
             <p className="text-sm font-medium text-amber-800 dark:text-amber-300">
@@ -153,7 +153,7 @@ function Profile() {
             onChange={(event) => setName(event.target.value)}
             disabled={isDemoUser || saving}
             maxLength={80}
-            className="mt-1 mb-4 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:disabled:bg-gray-950 dark:disabled:text-gray-500"
+            className="field-control mt-1 mb-4 disabled:cursor-not-allowed disabled:opacity-60"
           />
 
           <label htmlFor="profile-email" className="text-sm text-gray-600 dark:text-gray-300">
@@ -164,14 +164,14 @@ function Profile() {
             type="email"
             value={user?.email || ""}
             disabled
-            className="mt-1 mb-6 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400"
+            className="field-control mt-1 mb-6 cursor-not-allowed opacity-60"
           />
 
           <button
             type="button"
             onClick={handleSave}
             disabled={saving || isDemoUser}
-            className="w-full rounded-lg bg-gradient-to-r from-indigo-500 to-blue-500 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="button-primary w-full disabled:cursor-not-allowed"
           >
             {isDemoUser
               ? "Editing Disabled for Demo"

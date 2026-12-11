@@ -61,8 +61,8 @@ function Certificate() {
 
   if (error || !certData) {
     return (
-      <main className="max-w-md mx-auto px-4 py-14 text-center">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6">
+      <main className="page-shell max-w-md text-center">
+        <div className="surface-card p-6">
           <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
             Certificate Unavailable
           </h1>
@@ -90,8 +90,8 @@ function Certificate() {
     : new Date().toLocaleDateString();
 
   return (
-    <main className="max-w-xl mx-auto px-4 py-10">
-      <div className="border-4 border-indigo-200 dark:border-indigo-700 rounded-xl p-10 text-center bg-white dark:bg-gray-800">
+    <main className="page-shell max-w-2xl">
+      <div className="surface-card certificate-card p-10 text-center">
         <p className="text-xs tracking-widest text-indigo-400 uppercase mb-2">
           {isCodingPractice ? "Coding Practice Record" : "Certificate of Completion"}
         </p>
@@ -136,13 +136,13 @@ function Certificate() {
         <button
           type="button"
           onClick={() => window.print()}
-          className="bg-gradient-to-r from-indigo-500 to-blue-500 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:opacity-90 transition"
+          className="no-print button-primary"
         >
           Print / Save as PDF
         </button>
         <Link
           to={`/interview/${id}`}
-          className="border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+          className="no-print button-secondary"
         >
           Back to Details
         </Link>
