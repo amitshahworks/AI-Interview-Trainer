@@ -1,4 +1,31 @@
-# AI Interview Trainer
+# InterviewLab — AI Interview Trainer
+
+![Release](https://img.shields.io/badge/release-v2.0.0-blue)
+![Node.js](https://img.shields.io/badge/Node.js-22+-green)
+![AI Mode](https://img.shields.io/badge/AI-simulation-orange)
+
+## Live application
+
+- **Frontend:** https://ai-interview-trainer-pro.vercel.app
+- **Live Demo:** https://ai-interview-trainer-pro.vercel.app/login?demo=true
+- **Backend Health:** https://ai-interview-trainer-mjd4.onrender.com/api/health
+- **Portfolio:** https://www.amitdev.me/#projects
+- **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
+
+## Release v2.0.0
+
+InterviewLab v2.0.0 introduces personalized interviews,
+browser-native voice interaction, sandboxed JavaScript
+coding practice, advanced analytics, Career Coach,
+session recovery, and a redesigned responsive interface.
+
+Production operates in explicitly labelled simulation mode.
+Live AI provider integration is configurable but has not
+been production-verified.
+
+The application uses free-tier hosting without additional
+paid infrastructure. Cold-start delays may occur.
+
 
 A React, Express, and MongoDB app for practicing role-based interviews. It supports configurable sessions, optional resume/job-description personalization, adaptive question progression, structured written-answer feedback, and a final learning summary.
 
