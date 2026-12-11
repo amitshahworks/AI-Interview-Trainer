@@ -19,6 +19,8 @@ function InterviewSummary() {
     initialSummary
       ? {
           ...initialSummary,
+          interviewType: initialSummary.interviewType || "",
+          interactionMode: initialSummary.interactionMode || "text",
           strengths: initialSummary.strengths || [],
           weaknesses: initialSummary.weaknesses || [],
           topicsToLearn: initialSummary.topicsToLearn || [],
@@ -37,6 +39,8 @@ function InterviewSummary() {
   const competencyEntries = Object.entries(summary?.competencyBreakdown || {}).filter(
     ([, score]) => Number.isFinite(Number(score)) && Number(score) > 0
   );
+  const isCodingSummary =
+    summary?.interviewType === "Coding" || summary?.interactionMode === "coding";
 
   useEffect(() => {
     if (initialSummary) return undefined;
@@ -61,6 +65,8 @@ function InterviewSummary() {
 
         setSummary({
           overallScore: interview.overallScore,
+          interviewType: interview.interviewType || "",
+          interactionMode: interview.interactionMode || "text",
           strengths: interview.strengths || [],
           weaknesses: interview.weaknesses || [],
           topicsToLearn: interview.topicsToLearn || [],
@@ -118,9 +124,13 @@ function InterviewSummary() {
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm p-8 text-center mb-6">
         <Award className="mx-auto text-indigo-500 mb-2" size={36} aria-hidden="true" />
         <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100">
-          Interview Complete!
+          {isCodingSummary ? "Coding Practice Complete!" : "Interview Complete!"}
         </h1>
-        {summary.evaluationMode !== "ai" && (
+        {isCodingSummary ? (
+          <p className="mt-2 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+            Practice only · browser test results are not authoritative
+          </p>
+        ) : summary.evaluationMode !== "ai" && (
           <p className="mt-2 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
             {summary.evaluationMode === "mixed"
               ? "Mixed AI and heuristic feedback"
@@ -130,10 +140,19 @@ function InterviewSummary() {
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
           Provider: {providerLabels[summary.provider] || "Local simulation"} · Evaluation: {summary.evaluationMode === "ai" ? "AI-generated" : summary.evaluationMode === "mixed" ? "Mixed" : "Heuristic"}
         </p>
-        <p className="text-4xl font-bold text-indigo-600 dark:text-indigo-400 mt-3">
-          {summary.overallScore}/10
-        </p>
-        <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Overall Score</p>
+        {isCodingSummary ? (
+          <p className="mx-auto mt-3 max-w-lg text-sm text-gray-600 dark:text-gray-300">
+            Coding feedback is shown for practice. Browser-visible test results are user-modifiable,
+            and this session does not issue an authoritative coding score or certification.
+          </p>
+        ) : (
+          <>
+            <p className="text-4xl font-bold text-indigo-600 dark:text-indigo-400 mt-3">
+              {summary.overallScore}/10
+            </p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Overall Score</p>
+          </>
+        )}
       </div>
 
       {competencyEntries.length > 0 && (

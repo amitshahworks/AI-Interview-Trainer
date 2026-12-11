@@ -95,6 +95,11 @@ function History() {
                   {new Date(interview.createdAt).toLocaleDateString()}
                 </p>
                 <p className="text-[11px] text-gray-400 mt-1">
+                  {interview.interactionMode === "coding"
+                    ? "JavaScript coding practice · "
+                    : interview.interactionMode === "voice"
+                      ? "Voice interview · "
+                      : ""}
                   {interview.personalizationMode && interview.personalizationMode !== "standard"
                     ? `${interview.personalizationMode.replace("-", " ")} · `
                     : ""}
@@ -110,7 +115,11 @@ function History() {
                       : "bg-yellow-50 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-300"
                   }`}
                 >
-                  {interview.status === "completed" ? `${interview.overallScore}/10` : "In progress"}
+                  {interview.status === "completed"
+                    ? interview.interviewType === "Coding"
+                      ? "Practice complete"
+                      : `${interview.overallScore}/10`
+                    : "In progress"}
                 </span>
 
                 {interview.status !== "completed" && (

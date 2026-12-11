@@ -35,6 +35,8 @@ function Certificate() {
           interview,
           summary: {
             overallScore: interview.overallScore,
+            interviewType: interview.interviewType || "",
+            interactionMode: interview.interactionMode || "text",
             isSimulated: Boolean(interview.isSimulated),
             provider: interview.aiProvider || "simulation",
             evaluationMode: interview.evaluationMode || "heuristic",
@@ -79,6 +81,10 @@ function Certificate() {
   }
 
   const { summary, interview } = certData;
+  const isCodingPractice =
+    interview?.interviewType === "Coding" ||
+    summary?.interviewType === "Coding" ||
+    summary?.interactionMode === "coding";
   const dateText = interview?.createdAt
     ? new Date(interview.createdAt).toLocaleDateString()
     : new Date().toLocaleDateString();
@@ -87,7 +93,7 @@ function Certificate() {
     <main className="max-w-xl mx-auto px-4 py-10">
       <div className="border-4 border-indigo-200 dark:border-indigo-700 rounded-xl p-10 text-center bg-white dark:bg-gray-800">
         <p className="text-xs tracking-widest text-indigo-400 uppercase mb-2">
-          Certificate of Completion
+          {isCodingPractice ? "Coding Practice Record" : "Certificate of Completion"}
         </p>
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-100 mb-1">
           {user?.name}
@@ -96,9 +102,16 @@ function Certificate() {
           has successfully completed a{interview?.role ? ` ${interview.role}` : ""} mock interview practice session
         </p>
 
-        {summary && (
+        {summary && !isCodingPractice && (
           <p className="text-3xl font-bold text-indigo-600 dark:text-indigo-400 mb-2">
             {summary.overallScore}/10
+          </p>
+        )}
+
+        {isCodingPractice && (
+          <p className="mx-auto mt-3 max-w-md text-xs text-gray-600 dark:text-gray-300">
+            Practice record only. Browser-visible test results are user-modifiable and do not
+            represent an authoritative score or coding certification.
           </p>
         )}
 

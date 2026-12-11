@@ -3,6 +3,21 @@
 
 const mongoose = require("mongoose");
 
+const codingReviewSchema = new mongoose.Schema(
+  {
+    functionalCorrectness: { type: String, maxlength: 600, default: "" },
+    readability: { type: String, maxlength: 600, default: "" },
+    edgeCaseHandling: { type: String, maxlength: 600, default: "" },
+    timeComplexity: { type: String, maxlength: 300, default: "" },
+    spaceComplexity: { type: String, maxlength: 300, default: "" },
+    strengths: { type: [String], default: [] },
+    improvementAreas: { type: [String], default: [] },
+    suggestedApproach: { type: String, maxlength: 1000, default: "" },
+    practiceResultsNote: { type: String, maxlength: 400, default: "" },
+  },
+  { _id: false }
+);
+
 const feedbackSchema = new mongoose.Schema(
   {
     interview: {
@@ -41,6 +56,10 @@ const feedbackSchema = new mongoose.Schema(
       task: Number,
       action: Number,
       result: Number,
+    },
+    codingReview: {
+      type: codingReviewSchema,
+      default: null,
     },
     provider: {
       type: String,

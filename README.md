@@ -11,6 +11,8 @@ A React, Express, and MongoDB app for practicing role-based interviews. It suppo
 - Gemini-backed structured AI responses, optional OpenAI fallback, and deterministic local simulation
 - Adaptive question generation with duplicate-question prevention and refresh recovery
 - Structured evaluation of written answers, including STAR components for Behavioral/Mixed interviews
+- Optional browser-native voice narration and explicitly started speech-to-text dictation
+- Coding practice with a JavaScript editor, original problems, and bounded visible test cases
 - Interview history, Q&A breakdown, summary, and printable certificate
 - Public demo stays simulated and cannot upload personal resume/JD context
 
@@ -92,6 +94,12 @@ The public demo never calls live providers and cannot process uploaded/pasted re
 ## Evaluation limitations
 
 AI evaluations assess the submitted written answer. Local simulation estimates written response length/structure only. Neither mode measures vocal confidence, predicts hiring outcomes, or determines real-world job fit. Resume/JD alignment is a simple overlap of extracted skill labels, not a hiring probability.
+
+## Voice interview and coding practice
+
+Voice interviews use the browser's Web Speech APIs when available. Speech recognition support varies by browser and may use a browser-vendor service or require an internet connection. Microphone access starts only after the user activates it; narration is opt-in, can be paused or stopped, and answers are never submitted automatically. The application stores edited transcript text as the interview answer, not raw microphone recordings. Unsupported browsers retain the text interview workflow.
+
+Coding practice currently supports **JavaScript only**. Visible practice tests execute in a sandboxed browser frame and dedicated worker with a restrictive content policy, a 1.5-second execution bound, and bounded source/output. No submitted source is executed on the Express server. Execution is disabled when the browser cannot provide the required isolation, in which case code-review-only mode is available. The visible cases and client-reported results are user-modifiable; they are practice feedback, not hidden tests, tamper-proof scores, or certification. AI code review (when explicitly configured) reviews source without executing it; local simulation is labeled heuristic and is not AI analysis. Python, Java, and C++ execution are not supported.
 
 ## API routes
 

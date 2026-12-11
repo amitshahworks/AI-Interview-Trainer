@@ -71,4 +71,35 @@ describe("interview session restoration", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
     expect(screen.getByText("Simulated Interviewer")).toBeInTheDocument();
   });
+
+  it("keeps a text fallback when browser voice APIs are unavailable", async () => {
+    api.get.mockResolvedValue({
+      data: {
+        interview: { status: "in-progress", interactionMode: "voice", autoSpeakQuestions: true },
+        totalQuestions: 5,
+        isSimulated: true,
+        currentQuestion: {
+          id: "voice-question",
+          text: "Question for the voice fallback",
+          order: 1,
+        },
+      },
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={["/interview/session/interview-id"]}>
+          <Routes>
+            <Route path="/interview/session/:id" element={<InterviewSession />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(
+      await screen.findByText(/Speech recognition is not supported in this browser/)
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Your answer")).toBeInTheDocument();
+    expect(screen.getByText(/Question narration is not supported in this browser/)).toBeInTheDocument();
+  });
 });

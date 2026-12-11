@@ -19,19 +19,27 @@ const getDashboardStats = async (req, res) => {
       .sort({ createdAt: 1 })
       .lean(); // oldest first, so the graph reads left-to-right
 
+    const scoredInterviews = completedInterviews.filter(
+      (interview) =>
+        interview.overallScore !== null &&
+        interview.overallScore !== undefined &&
+        Number.isFinite(Number(interview.overallScore))
+    );
     const totalInterviews = completedInterviews.length;
 
     const averageScore =
-      totalInterviews === 0
+      scoredInterviews.length === 0
         ? 0
         : Math.round(
-            (completedInterviews.reduce((sum, i) => sum + i.overallScore, 0) / totalInterviews) * 10
+            (scoredInterviews.reduce((sum, i) => sum + Number(i.overallScore), 0) /
+              scoredInterviews.length) *
+              10
           ) / 10;
 
     const lastInterview = totalInterviews > 0 ? completedInterviews[totalInterviews - 1] : null;
 
     // data points for the "improvement graph" - just date + score
-    const improvementGraph = completedInterviews.map((i) => ({
+    const improvementGraph = scoredInterviews.map((i) => ({
       date: i.createdAt,
       score: i.overallScore,
       role: i.role,
@@ -39,7 +47,7 @@ const getDashboardStats = async (req, res) => {
 
     // recent activity - last 5 interviews, completed or not
     const recentActivity = await Interview.find(scopeFilter)
-      .select("role interviewType status overallScore createdAt")
+      .select("role interviewType interactionMode status overallScore createdAt")
       .sort({ createdAt: -1 })
       .limit(5)
       .lean();

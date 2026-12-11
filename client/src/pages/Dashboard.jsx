@@ -60,7 +60,7 @@ function Dashboard() {
       {/* stat tiles */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard label="Total Interviews" value={stats.totalInterviews} icon={<ClipboardList size={20} />} />
-        <StatCard label="Average Score" value={`${stats.averageScore}/10`} icon={<TrendingUp size={20} />} />
+        <StatCard label="Average Score (scored sessions)" value={`${stats.averageScore}/10`} icon={<TrendingUp size={20} />} />
         <StatCard
           label="Last Interview"
           value={stats.lastInterview ? stats.lastInterview.role : "—"}
@@ -96,7 +96,12 @@ function Dashboard() {
                 <div>
                   <p className="font-medium text-gray-700 dark:text-gray-200">{interview.role}</p>
                   <p className="text-gray-400 text-xs">
-                    {interview.interviewType} • {new Date(interview.createdAt).toLocaleDateString()}
+                    {interview.interviewType === "Coding"
+                      ? "JavaScript coding practice"
+                      : interview.interactionMode === "voice"
+                        ? "Voice interview"
+                        : interview.interviewType}{" "}
+                    • {new Date(interview.createdAt).toLocaleDateString()}
                   </p>
                 </div>
                 <span
@@ -106,7 +111,11 @@ function Dashboard() {
                       : "bg-yellow-50 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-300"
                   }`}
                 >
-                  {interview.status === "completed" ? `${interview.overallScore}/10` : "In progress"}
+                  {interview.status === "completed"
+                    ? interview.interviewType === "Coding"
+                      ? "Practice complete"
+                      : `${interview.overallScore}/10`
+                    : "In progress"}
                 </span>
               </li>
             ))}

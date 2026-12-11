@@ -22,6 +22,7 @@ const ALLOWED_INTERVIEW_TYPES = Object.freeze([
   "Behavioral",
   "Managerial",
   "Mixed",
+  "Coding",
 ]);
 const ALLOWED_DIFFICULTIES = Object.freeze(["Easy", "Medium", "Hard"]);
 const ALLOWED_QUESTION_COUNTS = Object.freeze([5, 10, 15, 20]);

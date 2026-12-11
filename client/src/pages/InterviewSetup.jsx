@@ -15,7 +15,7 @@ const roles = [
   "HR Interview",
 ];
 const experienceLevels = ["Fresher", "Mid", "Senior"];
-const interviewTypes = ["Technical", "HR", "Behavioral", "Managerial", "Mixed"];
+const interviewTypes = ["Technical", "HR", "Behavioral", "Managerial", "Mixed", "Coding"];
 const difficulties = ["Easy", "Medium", "Hard"];
 const questionCounts = [5, 10, 15, 20];
 const contextFields = [
@@ -39,6 +39,8 @@ function InterviewSetup() {
   const [interviewType, setInterviewType] = useState(interviewTypes[0]);
   const [difficulty, setDifficulty] = useState("Medium");
   const [totalQuestions, setTotalQuestions] = useState(5);
+  const [interactionMode, setInteractionMode] = useState("text");
+  const [autoSpeakQuestions, setAutoSpeakQuestions] = useState(false);
   const [focusText, setFocusText] = useState("");
   const [resumeText, setResumeText] = useState("");
   const [jobDescription, setJobDescription] = useState("");
@@ -114,6 +116,8 @@ function InterviewSetup() {
         role,
         experienceLevel,
         interviewType,
+        interactionMode: interviewType === "Coding" ? "coding" : interactionMode,
+        autoSpeakQuestions: interviewType !== "Coding" && autoSpeakQuestions,
         difficulty,
         totalQuestions,
         focusTopics: toList(focusText),
@@ -182,10 +186,28 @@ function InterviewSetup() {
             Interview type
             <select
               value={interviewType}
-              onChange={(event) => setInterviewType(event.target.value)}
+              onChange={(event) => {
+                const nextType = event.target.value;
+                setInterviewType(nextType);
+                setInteractionMode(nextType === "Coding" ? "coding" : "text");
+              }}
               className="mt-1 w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 rounded-lg px-3 py-2"
             >
               {interviewTypes.map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
+
+          <label className="text-sm text-gray-600 dark:text-gray-300">
+            Interview mode
+            <select
+              value={interviewType === "Coding" ? "coding" : interactionMode}
+              disabled={interviewType === "Coding"}
+              onChange={(event) => setInteractionMode(event.target.value)}
+              className="mt-1 w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 rounded-lg px-3 py-2 disabled:opacity-60"
+            >
+              <option value="text">Text interview</option>
+              <option value="voice">Voice interviewer</option>
+              {interviewType === "Coding" && <option value="coding">Coding workspace</option>}
             </select>
           </label>
 
@@ -225,6 +247,29 @@ function InterviewSetup() {
             </span>
           </label>
         </div>
+
+        {interviewType !== "Coding" && interactionMode === "voice" && (
+          <section className="mt-5 rounded-lg border border-indigo-100 bg-indigo-50/60 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
+              <input
+                type="checkbox"
+                checked={autoSpeakQuestions}
+                onChange={(event) => setAutoSpeakQuestions(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Automatically read each new question aloud
+                <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  This is off until you opt in. You can replay, pause, resume, or stop narration at any time.
+                </span>
+              </span>
+            </label>
+            <p className="mt-3 text-xs text-gray-600 dark:text-gray-300">
+              Browser speech recognition may use browser-vendor services and may require an internet connection.
+              No raw microphone recording is stored. You can always type or edit your transcript.
+            </p>
+          </section>
+        )}
 
         {!isDemoUser ? (
           <section className="mt-8 border-t border-gray-100 dark:border-gray-700 pt-6">

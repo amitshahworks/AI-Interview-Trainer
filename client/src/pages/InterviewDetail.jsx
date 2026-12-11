@@ -79,17 +79,30 @@ function InterviewDetail() {
           {new Date(interview.createdAt).toLocaleDateString()}
         </p>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          {interview.interactionMode === "coding"
+            ? "JavaScript coding practice"
+            : interview.interactionMode === "voice"
+              ? "Voice interview"
+              : "Text interview"}
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
           Provider: {interview.aiProvider || "Local simulation"} · Evaluation: {interview.evaluationMode || "heuristic"}
         </p>
 
         {interview.status === "completed" ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Overall Score:{" "}
-              <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                {interview.overallScore}/10
-              </span>
-            </p>
+            {interview.interviewType === "Coding" ? (
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Coding practice record · no authoritative score
+              </p>
+            ) : (
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Overall Score:{" "}
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                  {interview.overallScore}/10
+                </span>
+              </p>
+            )}
             <Link
               to={`/certificate/${interview._id}`}
               className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -213,14 +226,61 @@ function InterviewDetail() {
 
             {answer ? (
               <>
-                <p className="text-xs text-gray-400 mb-1">Your Answer</p>
-                <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">{answer.text}</p>
+                <p className="text-xs text-gray-400 mb-1">
+                  {answer.sourceCode ? "Submitted JavaScript solution" : "Your Answer"}
+                </p>
+                {answer.sourceCode ? (
+                  <pre className="mb-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    {answer.sourceCode}
+                  </pre>
+                ) : (
+                  <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">{answer.text}</p>
+                )}
+                {answer.practiceResults && (
+                  <p className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+                    Browser-reported practice results: {answer.practiceResults.passed}/
+                    {answer.practiceResults.total} passed, {answer.practiceResults.failed} failed.
+                    These results are user-modifiable and not authoritative.
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-sm text-gray-400 italic">Not answered yet</p>
             )}
 
-            {feedback && (
+            {feedback?.codingReview ? (
+              <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                <p className="font-medium text-gray-700 dark:text-gray-200">
+                  {feedback.isSimulated
+                    ? "Simulated code review · heuristic, not AI analysis"
+                    : "AI code review · not code execution"}
+                </p>
+                <p className="mt-1">{feedback.codingReview.practiceResultsNote}</p>
+                <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {[
+                    ["Functional correctness", feedback.codingReview.functionalCorrectness],
+                    ["Readability", feedback.codingReview.readability],
+                    ["Edge cases", feedback.codingReview.edgeCaseHandling],
+                    ["Time complexity", feedback.codingReview.timeComplexity],
+                    ["Space complexity", feedback.codingReview.spaceComplexity],
+                    ["Suggested approach", feedback.codingReview.suggestedApproach],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="font-medium text-gray-700 dark:text-gray-200">{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-3 font-medium">Strengths</p>
+                <ul className="list-disc pl-4">
+                  {feedback.codingReview.strengths?.map((item, index) => <li key={index}>{item}</li>)}
+                </ul>
+                <p className="mt-3 font-medium">Improvement areas</p>
+                <ul className="list-disc pl-4">
+                  {feedback.codingReview.improvementAreas?.map((item, index) => <li key={index}>{item}</li>)}
+                </ul>
+              </div>
+            ) : feedback && (
               <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-xs text-gray-600 dark:text-gray-300">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-medium text-gray-700 dark:text-gray-200">

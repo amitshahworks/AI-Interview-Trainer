@@ -1,12 +1,16 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Mic, Square, Timer, ArrowRight } from "lucide-react";
+import { Timer, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import ProgressBar from "../components/ProgressBar";
 import Loader from "../components/Loader";
+import VoiceControls from "../components/VoiceControls";
 import useSpeechToText from "../hooks/useSpeechToText";
+import { appendFinalTranscript } from "../utils/transcript";
+
+const CodingWorkspace = lazy(() => import("../components/CodingWorkspace"));
 
 function InterviewSession() {
   const { id: interviewId } = useParams();
@@ -21,6 +25,8 @@ function InterviewSession() {
   );
   const [provider, setProvider] = useState(user?.isDemo ? "simulation" : "simulation");
   const [evaluationMode, setEvaluationMode] = useState(user?.isDemo ? "heuristic" : "heuristic");
+  const [interactionMode, setInteractionMode] = useState("text");
+  const [autoSpeakQuestions, setAutoSpeakQuestions] = useState(false);
   const [loadingSession, setLoadingSession] = useState(true);
   const [loadError, setLoadError] = useState(null);
 
@@ -35,9 +41,11 @@ function InterviewSession() {
   const lastSegmentIdRef = useRef(0);
 
   const {
-    isSupported,
+    isSupported: recognitionSupported,
     isListening,
     lastSegment,
+    interimTranscript,
+    error: speechError,
     startListening,
     stopListening,
     resetTranscript,
@@ -54,6 +62,8 @@ function InterviewSession() {
           state: {
             summary: {
               overallScore: data.interview.overallScore,
+              interviewType: data.interview.interviewType,
+              interactionMode: data.interview.interactionMode || "text",
               strengths: data.interview.strengths || [],
               weaknesses: data.interview.weaknesses || [],
               topicsToLearn: data.interview.topicsToLearn || [],
@@ -77,6 +87,8 @@ function InterviewSession() {
       setIsSimulated(Boolean(data.isSimulated || isDemoUser));
       setProvider(data.provider || "simulation");
       setEvaluationMode(data.evaluationMode || "heuristic");
+      setInteractionMode(data.interview?.interactionMode || "text");
+      setAutoSpeakQuestions(Boolean(data.interview?.autoSpeakQuestions));
       setQuestion(data.currentQuestion || null);
 
       if (!data.currentQuestion) {
@@ -121,10 +133,7 @@ function InterviewSession() {
   useEffect(() => {
     if (lastSegment && lastSegment.id !== lastSegmentIdRef.current) {
       lastSegmentIdRef.current = lastSegment.id;
-      setAnswerText((prev) => {
-        const trimmed = prev.trimEnd();
-        return trimmed ? `${trimmed} ${lastSegment.text}` : lastSegment.text;
-      });
+      setAnswerText((previous) => appendFinalTranscript(previous, lastSegment.text));
     }
   }, [lastSegment]);
 
@@ -206,6 +215,47 @@ function InterviewSession() {
     }
   };
 
+  const handleSubmitCodingSolution = async ({ sourceCode, language, practiceResults }) => {
+    if (!sourceCode.trim()) {
+      toast.error("Add a JavaScript solution before submitting.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api.post("/interview/answer", {
+        interviewId,
+        questionId: question.id,
+        sourceCode,
+        language,
+        practiceResults,
+      });
+
+      setFeedback(res.data.feedback);
+      setIsSimulated((previous) => previous || Boolean(res.data.isSimulated));
+      setProvider(res.data.provider || res.data.feedback?.provider || "simulation");
+      setEvaluationMode(res.data.evaluationMode || res.data.feedback?.evaluationMode || "heuristic");
+
+      if (res.data.completed) {
+        setPendingCompletion(res.data.summary);
+      } else {
+        setPendingNext(res.data.nextQuestion);
+      }
+    } catch (error) {
+      const status = error.response?.status;
+      if (status === 409 || status === 400) {
+        toast.error(error.response?.data?.message || "Syncing latest question state...");
+        await loadSessionFromServer();
+      } else {
+        toast.error(
+          error.response?.data?.message || "Could not submit your solution. Please try again."
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loadingSession) {
     return <Loader text="Restoring interview session..." />;
   }
@@ -253,6 +303,24 @@ function InterviewSession() {
     simulation: "Local simulation",
     mixed: "Mixed providers",
   }[provider] || "Local simulation";
+
+  if (interactionMode === "coding") {
+    return (
+      <Suspense fallback={<Loader text="Loading coding workspace..." />}>
+        <CodingWorkspace
+          key={question.id}
+          question={question}
+          totalQuestions={totalQuestions}
+          secondsElapsed={secondsElapsed}
+          submitting={submitting}
+          feedback={feedback}
+          pendingCompletion={pendingCompletion}
+          onSubmit={handleSubmitCodingSolution}
+          onAdvance={advanceStep}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <main className="max-w-2xl mx-auto px-4 py-8">
@@ -398,26 +466,6 @@ function InterviewSession() {
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
-            {isSupported ? (
-              <button
-                type="button"
-                onClick={isListening ? stopListening : startListening}
-                aria-label={isListening ? "Stop voice input" : "Speak answer"}
-                className={`flex items-center gap-2 text-sm px-3 py-1.5 rounded-lg border ${
-                  isListening
-                    ? "border-red-300 text-red-500"
-                    : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
-                }`}
-              >
-                {isListening ? <Square size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}
-                {isListening ? "Stop" : "Speak Answer"}
-              </button>
-            ) : (
-              <span className="text-xs text-gray-400">
-                Voice input not supported in this browser
-              </span>
-            )}
-
             <button
               type="button"
               onClick={handleSubmitAnswer}
@@ -428,6 +476,20 @@ function InterviewSession() {
             </button>
           </div>
         </section>
+      )}
+
+      {interactionMode === "voice" && !feedback && (
+        <VoiceControls
+          question={question}
+          autoSpeakQuestions={autoSpeakQuestions}
+          recognitionSupported={recognitionSupported}
+          isListening={isListening}
+          onStartListening={startListening}
+          onStopListening={stopListening}
+          interimTranscript={interimTranscript}
+          speechError={speechError}
+          processing={submitting}
+        />
       )}
     </main>
   );

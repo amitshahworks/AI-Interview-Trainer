@@ -25,6 +25,15 @@ const interviewSchema = new mongoose.Schema(
       type: String, // e.g. "Technical" or "HR"
       required: true,
     },
+    interactionMode: {
+      type: String,
+      enum: ["text", "voice", "coding"],
+      default: "text",
+    },
+    autoSpeakQuestions: {
+      type: Boolean,
+      default: false,
+    },
     difficulty: {
       type: String,
       enum: ["Easy", "Medium", "Hard"],

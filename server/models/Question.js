@@ -22,6 +22,10 @@ const questionSchema = new mongoose.Schema(
       type: String,
       default: "General practice",
     },
+    codingProblemId: {
+      type: String,
+      default: null,
+    },
     provider: {
       type: String,
       enum: ["gemini", "openai", "simulation"],

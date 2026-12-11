@@ -3,7 +3,17 @@ const Interview = require("../models/Interview");
 const Question = require("../models/Question");
 const Answer = require("../models/Answer");
 const Feedback = require("../models/Feedback");
-const { generateQuestion, evaluateAnswer, generateSummary } = require("../utils/aiHelper");
+const {
+  generateQuestion,
+  evaluateAnswer,
+  evaluateCodingAnswer,
+  generateSummary,
+} = require("../utils/aiHelper");
+const {
+  getCodingProblemById,
+  getCodingProblemForOrder,
+  getPublicCodingProblem,
+} = require("../data/codingQuestionBank");
 const {
   ALLOWED_ROLES,
   ALLOWED_EXPERIENCE_LEVELS,
@@ -26,6 +36,8 @@ const {
 } = require("../services/contextExtractor");
 
 const activeLocks = new Map();
+const MAX_CODING_SOURCE_LENGTH = 12000;
+const MAX_PRACTICE_OUTPUT_LENGTH = 2000;
 
 /**
  * Serializes async critical sections sharing a lock key so concurrent
@@ -66,6 +78,7 @@ const getInterviewContext = (interview) => ({
   role: interview.role,
   experienceLevel: interview.experienceLevel,
   interviewType: interview.interviewType,
+  interactionMode: interview.interactionMode || "text",
   difficulty: interview.difficulty || "Medium",
   totalQuestions: interview.totalQuestions || 5,
   personalizationMode: interview.personalizationMode || "standard",
@@ -112,6 +125,7 @@ const buildFeedbackFields = (feedbackData, isDemo, expiresAt) => ({
   provider: isDemo ? "simulation" : feedbackData.provider || "simulation",
   evaluationMode: isDemo ? "heuristic" : feedbackData.evaluationMode || "heuristic",
   isSimulated: Boolean(isDemo || feedbackData.isSimulated),
+  codingReview: feedbackData.codingReview || null,
   expiresAt,
 });
 
@@ -190,11 +204,94 @@ const applySummary = (interview, summary, feedbackList) => {
   interview.strongestSkills = summary.strongestSkills || [];
   interview.learningPriorities = summary.learningPriorities || [];
   interview.practiceTopics = summary.practiceTopics || summary.topicsToLearn || [];
-  interview.competencyBreakdown = calculateCompetencyBreakdown(feedbackList);
+  interview.competencyBreakdown =
+    interview.interviewType === "Coding" ? null : calculateCompetencyBreakdown(feedbackList);
   interview.skillAlignment = calculateSkillAlignment(interview) || {
     matchedSkills: [],
     missingSkills: [],
     matchPercentage: null,
+  };
+};
+
+const buildCodingSummary = (feedbackList) => {
+  const reviews = feedbackList
+    .map((item) => item.codingReview)
+    .filter(Boolean);
+  const unique = (items) => [...new Set(items.filter(Boolean))].slice(0, 6);
+  return {
+    overallScore: null,
+    strengths: unique(reviews.flatMap((review) => review.strengths || [])),
+    weaknesses: unique(reviews.flatMap((review) => review.improvementAreas || [])),
+    strongestSkills: [],
+    learningPriorities: ["Review complexity and edge-case analysis for each solution"],
+    practiceTopics: ["Arrays", "Strings", "Searching and sorting"],
+    topicsToLearn: ["Time and space complexity", "Algorithmic edge cases"],
+    nextSteps: ["Review the code feedback and practice cases; browser results are not authoritative."],
+  };
+};
+
+const serializeQuestion = (question) => ({
+  id: question._id,
+  text: question.text,
+  order: question.order,
+  focusArea: question.focusArea,
+  codingProblem: question.codingProblemId
+    ? getPublicCodingProblem(question.codingProblemId)
+    : null,
+});
+
+const sanitizePracticeResults = (rawResults, problem) => {
+  if (rawResults === undefined || rawResults === null) return null;
+  if (!rawResults || typeof rawResults !== "object" || Array.isArray(rawResults)) {
+    throw createHttpError(400, "Practice results must be an object.");
+  }
+  if (
+    !Array.isArray(rawResults.results) ||
+    rawResults.results.length > Math.min(30, problem.practiceTests.length)
+  ) {
+    throw createHttpError(400, "Practice result count is invalid.");
+  }
+
+  const seen = new Set();
+  const results = rawResults.results.map((result) => {
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !Number.isInteger(result.index) ||
+      result.index < 0 ||
+      result.index >= problem.practiceTests.length ||
+      seen.has(result.index) ||
+      typeof result.passed !== "boolean" ||
+      typeof result.actual !== "string" ||
+      result.actual.length > 400 ||
+      !Number.isFinite(result.durationMs) ||
+      result.durationMs < 0 ||
+      result.durationMs > 1500
+    ) {
+      throw createHttpError(400, "A practice test result is invalid.");
+    }
+    seen.add(result.index);
+    return {
+      index: result.index,
+      passed: result.passed,
+      expected: JSON.stringify(problem.practiceTests[result.index].expected).slice(0, 400),
+      actual: result.actual,
+      durationMs: Math.round(result.durationMs),
+    };
+  });
+  const passed = results.filter((result) => result.passed).length;
+  return {
+    source: "browser-practice",
+    authoritative: false,
+    total: results.length,
+    passed,
+    failed: results.length - passed,
+    results,
+    consoleOutput:
+      typeof rawResults.consoleOutput === "string"
+        ? rawResults.consoleOutput.slice(0, MAX_PRACTICE_OUTPUT_LENGTH)
+        : "",
+    consoleOverflow: Boolean(rawResults.consoleOverflow),
   };
 };
 
@@ -326,16 +423,30 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
       // 1. Recover any Answer missing its Feedback
       for (const item of state.details) {
         if (item.answer && !item.feedback) {
-          const feedbackData = await evaluateAnswer(
-            item.question.text,
-            item.answer.text,
-            interview.role,
-            {
-              forceSimulated: isDemo,
-              userId: String(interview.user),
-              interviewContext: getInterviewContext(interview),
-            }
-          );
+          const codingProblem = item.question.codingProblemId
+            ? getCodingProblemById(item.question.codingProblemId)
+            : null;
+          const feedbackData =
+            interview.interviewType === "Coding" && codingProblem && item.answer.sourceCode
+              ? await evaluateCodingAnswer(
+                  item.answer.sourceCode,
+                  codingProblem,
+                  item.answer.practiceResults,
+                  {
+                    forceSimulated: isDemo,
+                    userId: String(interview.user),
+                  }
+                )
+              : await evaluateAnswer(
+                  item.question.text,
+                  item.answer.text,
+                  interview.role,
+                  {
+                    forceSimulated: isDemo,
+                    userId: String(interview.user),
+                    interviewContext: getInterviewContext(interview),
+                  }
+                );
           await Feedback.create({
             interview: interview._id,
             answer: item.answer._id,
@@ -357,45 +468,68 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
         const hasUnanswered = state.details.some((d) => !d.answer);
 
         if (!hasUnanswered && answeredCount < interview.totalQuestions) {
-          const previousQuestions = state.questions.map((q) => q.text);
-          const nextQuestionResult = await generateQuestion(
-            interview.role,
-            interview.experienceLevel,
-            interview.interviewType,
-            previousQuestions,
-            answeredCount + 1,
-            {
-              forceSimulated: isDemo,
-              userId: String(interview.user),
-              interviewContext: getInterviewContext(interview),
-              recentAnswers: state.details.slice(-3).map((detail) => ({
-                question: detail.question.text,
-                answer: detail.answer?.text || "",
-                weakAreas: detail.feedback?.weaknesses || [],
-                followUpTopics: detail.feedback?.followUpTopics || [],
-              })),
-            }
-          );
+          if (interview.interviewType === "Coding") {
+            const codingProblem = getCodingProblemForOrder(
+              interview.difficulty,
+              answeredCount + 1,
+              state.questions.map((item) => item.codingProblemId).filter(Boolean)
+            );
+            if (!codingProblem) throw createHttpError(500, "No coding practice problem is available.");
+            await Question.create({
+              interview: interview._id,
+              text: codingProblem.title,
+              order: answeredCount + 1,
+              focusArea: codingProblem.topic,
+              codingProblemId: codingProblem.id,
+              provider: "simulation",
+              evaluationMode: "heuristic",
+              expiresAt: interview.expiresAt || null,
+            });
+            await interview.save();
+          } else {
+            const previousQuestions = state.questions.map((q) => q.text);
+            const nextQuestionResult = await generateQuestion(
+              interview.role,
+              interview.experienceLevel,
+              interview.interviewType,
+              previousQuestions,
+              answeredCount + 1,
+              {
+                forceSimulated: isDemo,
+                userId: String(interview.user),
+                interviewContext: getInterviewContext(interview),
+                recentAnswers: state.details.slice(-3).map((detail) => ({
+                  question: detail.question.text,
+                  answer: detail.answer?.text || "",
+                  weakAreas: detail.feedback?.weaknesses || [],
+                  followUpTopics: detail.feedback?.followUpTopics || [],
+                })),
+              }
+            );
 
-          await Question.create({
-            interview: interview._id,
-            text: nextQuestionResult.text,
-            order: answeredCount + 1,
-            focusArea: nextQuestionResult.focusArea,
-            provider: isDemo ? "simulation" : nextQuestionResult.provider,
-            evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
-            expiresAt: interview.expiresAt || null,
-          });
-          recordProviderUse(interview, nextQuestionResult);
-          await interview.save();
+            await Question.create({
+              interview: interview._id,
+              text: nextQuestionResult.text,
+              order: answeredCount + 1,
+              focusArea: nextQuestionResult.focusArea,
+              provider: isDemo ? "simulation" : nextQuestionResult.provider,
+              evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
+              expiresAt: interview.expiresAt || null,
+            });
+            recordProviderUse(interview, nextQuestionResult);
+            await interview.save();
+          }
         } else if (!hasUnanswered && answeredCount >= interview.totalQuestions) {
           const allFeedback = await Feedback.find({ interview: interview._id });
-          const summary = await generateSummary(interview.role, allFeedback, {
-            forceSimulated: isDemo,
-            userId: String(interview.user),
-            interviewContext: getInterviewContext(interview),
-          });
-          recordProviderUse(interview, summary);
+          const summary =
+            interview.interviewType === "Coding"
+              ? buildCodingSummary(allFeedback)
+              : await generateSummary(interview.role, allFeedback, {
+                  forceSimulated: isDemo,
+                  userId: String(interview.user),
+                  interviewContext: getInterviewContext(interview),
+                });
+          if (interview.interviewType !== "Coding") recordProviderUse(interview, summary);
           applySummary(interview, summary, allFeedback);
           await interview.save();
         }
@@ -415,12 +549,7 @@ const loadAndRecoverInterviewState = async (interview, isDemo) => {
     answeredCount: answeredItems.length,
     currentQuestion:
       interview.status === "in-progress" && unansweredItem
-        ? {
-            id: unansweredItem.question._id,
-            text: unansweredItem.question.text,
-            order: unansweredItem.question.order,
-            focusArea: unansweredItem.question.focusArea,
-          }
+      ? serializeQuestion(unansweredItem.question)
         : null,
     lastFeedback,
   };
@@ -437,6 +566,15 @@ const startInterview = async (req, res) => {
       resumeContext: rawResumeContext,
       jobDescriptionContext: rawJobDescriptionContext,
     } = body;
+    const interactionMode =
+      body.interactionMode === undefined
+        ? interviewType === "Coding"
+          ? "coding"
+          : "text"
+        : body.interactionMode;
+    const autoSpeakQuestions = body.autoSpeakQuestions === undefined
+      ? false
+      : body.autoSpeakQuestions;
     const difficulty = body.difficulty === undefined ? "Medium" : body.difficulty;
     const totalQuestions = body.totalQuestions === undefined ? 5 : Number(body.totalQuestions);
     const rawFocusTopics = body.focusTopics === undefined ? [] : body.focusTopics;
@@ -445,6 +583,11 @@ const startInterview = async (req, res) => {
       !ALLOWED_ROLES.includes(role) ||
       !ALLOWED_EXPERIENCE_LEVELS.includes(experienceLevel) ||
       !ALLOWED_INTERVIEW_TYPES.includes(interviewType) ||
+      !["text", "voice", "coding"].includes(interactionMode) ||
+      (interviewType === "Coding" && interactionMode !== "coding") ||
+      (interviewType !== "Coding" && interactionMode === "coding") ||
+      typeof autoSpeakQuestions !== "boolean" ||
+      (autoSpeakQuestions && interactionMode !== "voice") ||
       !ALLOWED_DIFFICULTIES.includes(difficulty) ||
       !ALLOWED_QUESTION_COUNTS.includes(totalQuestions) ||
       !Array.isArray(rawFocusTopics) ||
@@ -555,6 +698,8 @@ const startInterview = async (req, res) => {
         role,
         experienceLevel,
         interviewType,
+        interactionMode,
+        autoSpeakQuestions,
         difficulty,
         totalQuestions,
         focusTopics,
@@ -590,30 +735,48 @@ const startInterview = async (req, res) => {
           }
         }
 
-        const questionResult = await generateQuestion(
-          role,
-          experienceLevel,
-          interviewType,
-          [],
-          1,
-          {
-            forceSimulated: isDemo,
-            userId: String(req.user._id),
-            interviewContext: getInterviewContext(interview),
-          }
-        );
+        const codingProblem =
+          interviewType === "Coding"
+            ? getCodingProblemForOrder(difficulty, 1)
+            : null;
+        if (interviewType === "Coding" && !codingProblem) {
+          throw createHttpError(500, "No coding practice problem is available.");
+        }
+        const questionResult = codingProblem
+          ? {
+              text: codingProblem.title,
+              focusArea: codingProblem.topic,
+              provider: "simulation",
+              evaluationMode: "heuristic",
+            }
+          : await generateQuestion(
+              role,
+              experienceLevel,
+              interviewType,
+              [],
+              1,
+              {
+                forceSimulated: isDemo,
+                userId: String(req.user._id),
+                interviewContext: getInterviewContext(interview),
+              }
+            );
+        if (!questionResult) {
+          throw createHttpError(500, "No coding practice problem is available.");
+        }
 
         const question = await Question.create({
           interview: interview._id,
           text: questionResult.text,
           order: 1,
           focusArea: questionResult.focusArea,
-          provider: isDemo ? "simulation" : questionResult.provider,
-          evaluationMode: isDemo ? "heuristic" : questionResult.evaluationMode,
+          codingProblemId: codingProblem?.id || null,
+          provider: isDemo || codingProblem ? "simulation" : questionResult.provider,
+          evaluationMode: isDemo || codingProblem ? "heuristic" : questionResult.evaluationMode,
           expiresAt,
         });
 
-        recordProviderUse(interview, questionResult);
+        if (!codingProblem) recordProviderUse(interview, questionResult);
         await interview.save();
 
         return { interview, question, isSimulated: interview.isSimulated };
@@ -626,15 +789,12 @@ const startInterview = async (req, res) => {
     return res.status(201).json({
       interviewId: created.interview._id,
       totalQuestions: created.interview.totalQuestions,
+      interactionMode: created.interview.interactionMode,
+      autoSpeakQuestions: created.interview.autoSpeakQuestions,
       isSimulated: created.isSimulated,
       provider: created.interview.aiProvider,
       evaluationMode: created.interview.evaluationMode,
-      question: {
-        id: created.question._id,
-        text: created.question.text,
-        order: created.question.order,
-        focusArea: created.question.focusArea,
-      },
+      question: serializeQuestion(created.question),
     });
   } catch (error) {
     if (error.statusCode) {
@@ -648,25 +808,14 @@ const startInterview = async (req, res) => {
 // POST /api/interview/answer
 const submitAnswer = async (req, res) => {
   try {
-    const { interviewId, questionId, answerText } = req.body || {};
+    const body = req.body || {};
+    const { interviewId, questionId, answerText } = body;
 
     if (
       !mongoose.Types.ObjectId.isValid(interviewId) ||
       !mongoose.Types.ObjectId.isValid(questionId)
     ) {
       return res.status(404).json({ success: false, message: "Interview or question not found" });
-    }
-
-    if (typeof answerText !== "string" || !answerText.trim()) {
-      return res.status(400).json({ success: false, message: "Please provide a non-empty answer" });
-    }
-
-    const cleanAnswerText = answerText.trim();
-    if (cleanAnswerText.length > MAX_ANSWER_LENGTH) {
-      return res.status(400).json({
-        success: false,
-        message: `Answer must be ${MAX_ANSWER_LENGTH} characters or fewer.`,
-      });
     }
 
     const result = await withKeyLock(`answer:interview:${interviewId}`, async () => {
@@ -697,6 +846,51 @@ const submitAnswer = async (req, res) => {
         throw createHttpError(404, "Question not found");
       }
 
+      const codingMode = interview.interviewType === "Coding";
+      let cleanAnswerText;
+      let cleanSourceCode = "";
+      let language = "javascript";
+      let practiceResults = null;
+      let codingProblem = null;
+      if (codingMode) {
+        if (interview.interactionMode !== "coding") {
+          throw createHttpError(400, "Coding interview configuration is invalid.");
+        }
+        if (typeof body.sourceCode !== "string" || !body.sourceCode.trim()) {
+          throw createHttpError(400, "Please provide a non-empty JavaScript solution.");
+        }
+        cleanSourceCode = body.sourceCode.trim();
+        if (cleanSourceCode.length > MAX_CODING_SOURCE_LENGTH) {
+          throw createHttpError(
+            400,
+            `Source code must be ${MAX_CODING_SOURCE_LENGTH} characters or fewer.`
+          );
+        }
+        if (body.language !== "javascript") {
+          throw createHttpError(400, "Only JavaScript coding submissions are supported.");
+        }
+        language = body.language;
+        codingProblem = question.codingProblemId
+          ? getCodingProblemById(question.codingProblemId)
+          : null;
+        if (!codingProblem) {
+          throw createHttpError(409, "The coding problem is no longer available.");
+        }
+        practiceResults = sanitizePracticeResults(body.practiceResults, codingProblem);
+        cleanAnswerText = "JavaScript coding solution submitted";
+      } else {
+        if (typeof answerText !== "string" || !answerText.trim()) {
+          throw createHttpError(400, "Please provide a non-empty answer");
+        }
+        cleanAnswerText = answerText.trim();
+        if (cleanAnswerText.length > MAX_ANSWER_LENGTH) {
+          throw createHttpError(
+            400,
+            `Answer must be ${MAX_ANSWER_LENGTH} characters or fewer.`
+          );
+        }
+      }
+
       const existingAnswer = await Answer.findOne({
         interview: interview._id,
         question: question._id,
@@ -713,6 +907,9 @@ const submitAnswer = async (req, res) => {
           interview: interview._id,
           question: question._id,
           text: cleanAnswerText,
+          sourceCode: cleanSourceCode,
+          language,
+          practiceResults,
           expiresAt,
         });
       } catch (err) {
@@ -722,11 +919,21 @@ const submitAnswer = async (req, res) => {
         throw err;
       }
 
-      const feedbackData = await evaluateAnswer(question.text, cleanAnswerText, interview.role, {
-        forceSimulated: isDemo,
-        userId: String(interview.user),
-        interviewContext: getInterviewContext(interview),
-      });
+      const feedbackData = codingMode
+        ? await evaluateCodingAnswer(
+            cleanSourceCode,
+            codingProblem,
+            practiceResults,
+            {
+              forceSimulated: isDemo,
+              userId: String(interview.user),
+            }
+          )
+        : await evaluateAnswer(question.text, cleanAnswerText, interview.role, {
+            forceSimulated: isDemo,
+            userId: String(interview.user),
+            interviewContext: getInterviewContext(interview),
+          });
 
       const feedback = await Feedback.create({
         interview: interview._id,
@@ -738,34 +945,55 @@ const submitAnswer = async (req, res) => {
       const answeredCount = await Answer.countDocuments({ interview: interview._id });
 
       if (answeredCount < interview.totalQuestions) {
-        const previousQuestions = (
-          await Question.find({ interview: interview._id }).sort({ order: 1 })
-        ).map((q) => q.text);
+        let nextQuestion;
+        if (codingMode) {
+          const previousQuestions = await Question.find({ interview: interview._id }).sort({ order: 1 });
+          const codingNext = getCodingProblemForOrder(
+            interview.difficulty,
+            answeredCount + 1,
+            previousQuestions.map((item) => item.codingProblemId).filter(Boolean)
+          );
+          if (!codingNext) throw createHttpError(500, "No coding practice problem is available.");
+          nextQuestion = await Question.create({
+            interview: interview._id,
+            text: codingNext.title,
+            order: answeredCount + 1,
+            focusArea: codingNext.topic,
+            codingProblemId: codingNext.id,
+            provider: "simulation",
+            evaluationMode: "heuristic",
+            expiresAt,
+          });
+        } else {
+          const previousQuestions = (
+            await Question.find({ interview: interview._id }).sort({ order: 1 })
+          ).map((q) => q.text);
 
-        const nextQuestionResult = await generateQuestion(
-          interview.role,
-          interview.experienceLevel,
-          interview.interviewType,
-          previousQuestions,
-          answeredCount + 1,
-          {
-            forceSimulated: isDemo,
-            userId: String(interview.user),
-            interviewContext: getInterviewContext(interview),
-            recentAnswers: await getRecentAnswerContext(interview._id),
-          }
-        );
+          const nextQuestionResult = await generateQuestion(
+            interview.role,
+            interview.experienceLevel,
+            interview.interviewType,
+            previousQuestions,
+            answeredCount + 1,
+            {
+              forceSimulated: isDemo,
+              userId: String(interview.user),
+              interviewContext: getInterviewContext(interview),
+              recentAnswers: await getRecentAnswerContext(interview._id),
+            }
+          );
 
-        const nextQuestion = await Question.create({
-          interview: interview._id,
-          text: nextQuestionResult.text,
-          order: answeredCount + 1,
-          focusArea: nextQuestionResult.focusArea,
-          provider: isDemo ? "simulation" : nextQuestionResult.provider,
-          evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
-          expiresAt,
-        });
-        recordProviderUse(interview, nextQuestionResult);
+          nextQuestion = await Question.create({
+            interview: interview._id,
+            text: nextQuestionResult.text,
+            order: answeredCount + 1,
+            focusArea: nextQuestionResult.focusArea,
+            provider: isDemo ? "simulation" : nextQuestionResult.provider,
+            evaluationMode: isDemo ? "heuristic" : nextQuestionResult.evaluationMode,
+            expiresAt,
+          });
+          recordProviderUse(interview, nextQuestionResult);
+        }
         await interview.save();
 
         return {
@@ -774,23 +1002,20 @@ const submitAnswer = async (req, res) => {
           isSimulated: interview.isSimulated,
           provider: interview.aiProvider,
           evaluationMode: interview.evaluationMode,
-          nextQuestion: {
-            id: nextQuestion._id,
-            text: nextQuestion.text,
-            order: nextQuestion.order,
-            focusArea: nextQuestion.focusArea,
-          },
+          nextQuestion: serializeQuestion(nextQuestion),
         };
       }
 
       const allFeedback = await Feedback.find({ interview: interview._id });
-      const summary = await generateSummary(interview.role, allFeedback, {
-        forceSimulated: isDemo,
-        userId: String(interview.user),
-        interviewContext: getInterviewContext(interview),
-      });
+      const summary = codingMode
+        ? buildCodingSummary(allFeedback)
+        : await generateSummary(interview.role, allFeedback, {
+            forceSimulated: isDemo,
+            userId: String(interview.user),
+            interviewContext: getInterviewContext(interview),
+          });
 
-      recordProviderUse(interview, summary);
+      if (!codingMode) recordProviderUse(interview, summary);
       applySummary(interview, summary, allFeedback);
       await interview.save();
 
@@ -799,6 +1024,8 @@ const submitAnswer = async (req, res) => {
         completed: true,
         summary: {
           ...summary,
+          interviewType: interview.interviewType,
+          interactionMode: interview.interactionMode || "text",
           isSimulated: interview.isSimulated,
           provider: interview.aiProvider,
           evaluationMode: interview.evaluationMode,
@@ -828,7 +1055,7 @@ const getHistory = async (req, res) => {
     const scopeFilter = buildInterviewScopeFilter(req);
     const interviews = await Interview.find(scopeFilter)
       .select(
-        "role experienceLevel interviewType difficulty totalQuestions personalizationMode status overallScore isSimulated aiProvider evaluationMode providersUsed createdAt"
+        "role experienceLevel interviewType interactionMode difficulty totalQuestions personalizationMode status overallScore isSimulated aiProvider evaluationMode providersUsed createdAt"
       )
       .sort({ createdAt: -1 })
       .lean();
@@ -865,6 +1092,8 @@ const getInterviewSession = async (req, res) => {
     return res.status(200).json({
       interview,
       totalQuestions: interview.totalQuestions,
+      interactionMode: interview.interactionMode || "text",
+      autoSpeakQuestions: Boolean(interview.autoSpeakQuestions),
       answeredCount: recovered.answeredCount,
       isSimulated: Boolean(isDemo || interview.isSimulated),
       provider: interview.aiProvider,

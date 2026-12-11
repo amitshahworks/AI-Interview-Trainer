@@ -1084,3 +1084,243 @@ test("Refreshing an active interview recovers its feedback and next question", a
   assert.equal(stores.Feedback.length, 1);
   assert.equal(stores.Question.length, 2);
 });
+
+test("coding interviews keep demo and user sessions isolated and do not call AI for demo submissions", async (t) => {
+  const stores = installInMemoryModels();
+  const demoUser = await User.create({
+    name: "Demo Recruiter",
+    email: "demouser@gmail.com",
+    password: "unused-test-hash",
+  });
+  const regularUser = await User.create({
+    name: "Regular User",
+    email: "coding-user@example.com",
+    password: "unused-test-hash",
+  });
+  const otherUser = await User.create({
+    name: "Other User",
+    email: "other-coding-user@example.com",
+    password: "unused-test-hash",
+  });
+
+  let providerCalls = 0;
+  setOpenAIClientForTests({
+    chat: {
+      completions: {
+        create: async () => {
+          providerCalls += 1;
+          throw new Error("Demo requests must not reach an AI provider.");
+        },
+      },
+    },
+  });
+  t.after(() => setOpenAIClientForTests(undefined));
+
+  const app = createApp();
+  const srv = await startServer(app);
+  t.after(async () => srv.close());
+
+  const demoSessionId = "phase3-demo-session";
+  const demoToken = jwt.sign(
+    { id: String(demoUser._id), demoSessionId },
+    process.env.JWT_SECRET,
+    { expiresIn: "1h" }
+  );
+  const otherDemoToken = jwt.sign(
+    { id: String(demoUser._id), demoSessionId: "another-demo-session" },
+    process.env.JWT_SECRET,
+    { expiresIn: "1h" }
+  );
+  const regularToken = jwt.sign({ id: String(regularUser._id) }, process.env.JWT_SECRET, {
+    expiresIn: "1h",
+  });
+  const otherUserToken = jwt.sign({ id: String(otherUser._id) }, process.env.JWT_SECRET, {
+    expiresIn: "1h",
+  });
+
+  const started = await requestJson(srv.baseUrl, "POST", "/api/interview/start", {
+    token: demoToken,
+    body: {
+      role: "Software Engineer",
+      experienceLevel: "Mid",
+      interviewType: "Coding",
+      difficulty: "Easy",
+      totalQuestions: 5,
+      interactionMode: "coding",
+    },
+  });
+  assert.equal(started.status, 201);
+  assert.equal(started.body.isSimulated, true);
+  assert.ok(started.body.question.codingProblem);
+  assert.equal("referenceSolution" in started.body.question.codingProblem, false);
+  const interviewId = started.body.interviewId;
+
+  assert.equal(
+    (await requestJson(srv.baseUrl, "GET", `/api/interview/${interviewId}/session`, {
+      token: otherDemoToken,
+    })).status,
+    404
+  );
+  assert.equal(
+    (await requestJson(srv.baseUrl, "GET", `/api/interview/${interviewId}/session`, {
+      token: otherUserToken,
+    })).status,
+    404
+  );
+  assert.equal(
+    (await requestJson(srv.baseUrl, "POST", "/api/interview/answer", {
+      token: otherDemoToken,
+      body: {
+        interviewId,
+        sourceCode: "function solution() { return 1; }",
+        language: "javascript",
+      },
+    })).status,
+    404
+  );
+
+  const firstQuestion = started.body.question;
+  for (const invalidBody of [
+    {
+      interviewId,
+      questionId: firstQuestion.id,
+      sourceCode: firstQuestion.codingProblem.starterCode,
+      language: "python",
+    },
+    {
+      interviewId,
+      questionId: firstQuestion.id,
+      sourceCode: "x".repeat(12001),
+      language: "javascript",
+    },
+    {
+      interviewId,
+      questionId: firstQuestion.id,
+      sourceCode: firstQuestion.codingProblem.starterCode,
+      language: "javascript",
+      practiceResults: {
+        results: [{ index: 0, passed: true, actual: "1", durationMs: 2000 }],
+      },
+    },
+  ]) {
+    const invalidSubmission = await requestJson(srv.baseUrl, "POST", "/api/interview/answer", {
+      token: demoToken,
+      body: invalidBody,
+    });
+    assert.equal(invalidSubmission.status, 400);
+  }
+  assert.equal(stores.Answer.length, 0);
+
+  const submission = {
+    interviewId,
+    questionId: firstQuestion.id,
+    sourceCode: firstQuestion.codingProblem.starterCode,
+    language: "javascript",
+    practiceResults: {
+      authoritative: true,
+      results: [
+        {
+          index: 0,
+          passed: true,
+          expected: "forged by browser",
+          actual: "browser output",
+          durationMs: 1,
+        },
+      ],
+      consoleOutput: "practice output",
+    },
+  };
+  const duplicateSubmissions = await Promise.all([
+    requestJson(srv.baseUrl, "POST", "/api/interview/answer", {
+      token: demoToken,
+      body: submission,
+    }),
+    requestJson(srv.baseUrl, "POST", "/api/interview/answer", {
+      token: demoToken,
+      body: submission,
+    }),
+  ]);
+  assert.deepEqual(
+    duplicateSubmissions.map((response) => response.status).sort(),
+    [200, 409]
+  );
+  assert.equal(duplicateSubmissions.find((response) => response.status === 200).body.isSimulated, true);
+  assert.equal(providerCalls, 0);
+  assert.equal(stores.Answer.length, 1);
+  assert.equal(stores.Answer[0].practiceResults.authoritative, false);
+  assert.notEqual(stores.Answer[0].practiceResults.results[0].expected, "forged by browser");
+
+  const restored = await requestJson(srv.baseUrl, "GET", `/api/interview/${interviewId}/session`, {
+    token: demoToken,
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.answeredCount, 1);
+  assert.equal(restored.body.currentQuestion.order, 2);
+  assert.equal(restored.body.isSimulated, true);
+  assert.equal(providerCalls, 0);
+
+  let currentQuestion = restored.body.currentQuestion;
+  let finalSubmission;
+  for (let order = 2; order <= 5; order += 1) {
+    finalSubmission = await requestJson(srv.baseUrl, "POST", "/api/interview/answer", {
+      token: demoToken,
+      body: {
+        interviewId,
+        questionId: currentQuestion.id,
+        sourceCode: currentQuestion.codingProblem.starterCode,
+        language: "javascript",
+      },
+    });
+    assert.equal(finalSubmission.status, 200);
+    if (order < 5) {
+      assert.equal(finalSubmission.body.completed, false);
+      currentQuestion = finalSubmission.body.nextQuestion;
+      assert.equal(currentQuestion.order, order + 1);
+    }
+  }
+  assert.equal(finalSubmission.body.completed, true);
+  assert.equal(finalSubmission.body.summary.overallScore, null);
+  assert.equal(providerCalls, 0);
+
+  const detail = await requestJson(srv.baseUrl, "GET", `/api/interview/${interviewId}`, {
+    token: demoToken,
+  });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.interview.interactionMode, "coding");
+  assert.equal(detail.body.interview.overallScore, null);
+  assert.equal(detail.body.details.length, 5);
+  assert.ok(detail.body.details.every((item) => item.answer?.sourceCode));
+  assert.ok(detail.body.details.every((item) => item.feedback?.codingReview));
+  const dashboard = await requestJson(srv.baseUrl, "GET", "/api/dashboard", {
+    token: demoToken,
+  });
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.body.totalInterviews, 1);
+  assert.equal(dashboard.body.averageScore, 0);
+  assert.deepEqual(dashboard.body.improvementGraph, []);
+
+  const regularInterview = await requestJson(srv.baseUrl, "POST", "/api/interview/start", {
+    token: regularToken,
+    body: {
+      role: "Backend Developer",
+      experienceLevel: "Mid",
+      interviewType: "Coding",
+      difficulty: "Easy",
+      totalQuestions: 5,
+      interactionMode: "coding",
+    },
+  });
+  assert.equal(regularInterview.status, 201);
+  assert.equal(
+    (await requestJson(srv.baseUrl, "GET", `/api/interview/${regularInterview.body.interviewId}/session`, {
+      token: demoToken,
+    })).status,
+    404
+  );
+  assert.equal(
+    (await requestJson(srv.baseUrl, "GET", `/api/interview/${regularInterview.body.interviewId}/session`, {
+      token: regularToken,
+    })).status,
+    200
+  );
+});
